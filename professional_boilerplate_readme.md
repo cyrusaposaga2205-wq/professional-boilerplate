@@ -63,6 +63,15 @@ A production-ready RESTful API built with **Node.js**, **Express**, **TypeScript
 
 Do not commit `.env` or paste secrets into source files. Rotate credentials if they have ever been committed or shared.
 
+### Deploying on Render
+
+1. Push the repository to GitHub and create a **Blueprint** in Render using the root `render.yaml`.
+2. Select a service plan deliberately. The Blueprint does not select a plan; free instances may spin down and do not provide persistent storage.
+3. Enter the prompted environment values in Render. Use a rotated MySQL password, a publicly reachable MySQL host that accepts Render connections, a valid HTTPS `FRONTEND_URL`, working SMTP credentials, and an `ADMIN_PASSWORD` of at least 16 characters. Render generates `JWT_SECRET`; do not replace it with a committed value.
+4. The service uses strict MySQL TLS verification (`DB_SSL=true`). Confirm the database provider supports external TLS connections and that its certificate validates. Do not disable TLS to work around a connection failure.
+5. The health check is configured as `GET /api/health`. Back up the database before the first deployment; the app applies migrations during startup.
+6. Uploaded files are stored locally under `uploads/`. Render's ephemeral filesystem can lose them during restarts or redeploys, so use persistent storage or external object storage before relying on uploads in production.
+
 ---
 
 ## Authentication Flow
