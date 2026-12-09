@@ -51,14 +51,14 @@ A production-ready RESTful API built with **Node.js**, **Express**, **TypeScript
 
 ## Production Deployment
 
-1. Configure the environment variables from `.env.example` in your hosting provider's secret manager. Set `NODE_ENV=production`, enable `DB_SSL`, use an HTTPS `FRONTEND_URL`, and provide real database, Gmail SMTP, `ADMIN_EMAIL`, and strong `ADMIN_PASSWORD` values. Generate a unique `JWT_SECRET`; production startup rejects placeholder settings.
+1. Configure the environment variables from `.env.example` in your hosting provider's secret manager. Set `NODE_ENV=production`, enable `DB_SSL`, use an HTTPS `FRONTEND_URL`, and provide real database, Gmail SMTP, and `ADMIN_EMAIL` values. Generate a unique `JWT_SECRET`; production startup rejects placeholder settings.
 2. Use Node.js 20 or newer, install build dependencies, and build:
    ```bash
    npm ci --include=dev
    npm run build
    ```
 3. After taking a database backup, apply migrations with `npm run migration:run`. This uses the compiled migration files and works after dev dependencies are pruned. Startup also applies any remaining migrations before listening.
-4. Deploy with `npm start`. The service creates the configured admin account if it does not exist.
+4. Deploy with `npm start`. Register using the configured `ADMIN_EMAIL` and verify that email to claim the permanent admin role. Other registrations receive the regular user role.
 5. Configure the platform's health check to `GET /api/health`. Keep uploaded files on persistent storage if the deployment platform uses ephemeral filesystems.
 
 Do not commit `.env` or paste secrets into source files. Rotate credentials if they have ever been committed or shared.
@@ -67,7 +67,7 @@ Do not commit `.env` or paste secrets into source files. Rotate credentials if t
 
 1. Push the repository to GitHub and create a **Blueprint** in Render using the root `render.yaml`.
 2. Select a service plan deliberately. The Blueprint does not select a plan; free instances may spin down and do not provide persistent storage.
-3. Enter the prompted environment values in Render. Use a rotated MySQL password, a publicly reachable MySQL host that accepts Render connections, a valid HTTPS `FRONTEND_URL`, Gmail SMTP credentials, an `EMAIL_FROM` matching the Gmail account, and an `ADMIN_PASSWORD` of at least 16 characters. Render generates `JWT_SECRET`; do not replace it with a committed value.
+3. Enter the prompted environment values in Render. Use a rotated MySQL password, a publicly reachable MySQL host that accepts Render connections, a valid HTTPS `FRONTEND_URL`, Gmail SMTP credentials, an `EMAIL_FROM` matching the Gmail account, and the email address authorized to bootstrap the admin in `ADMIN_EMAIL`. Render generates `JWT_SECRET`; do not replace it with a committed value.
 4. The service uses strict MySQL TLS verification (`DB_SSL=true`). Confirm the database provider supports external TLS connections and that its certificate validates. Do not disable TLS to work around a connection failure.
 5. The health check is configured as `GET /api/health`. Back up the database before the first deployment; the app applies migrations during startup.
 6. Uploaded files are stored locally under `uploads/`. Render's ephemeral filesystem can lose them during restarts or redeploys, so use persistent storage or external object storage before relying on uploads in production.
@@ -77,7 +77,8 @@ Do not commit `.env` or paste secrets into source files. Rotate credentials if t
 1. Enable 2-Step Verification on the Gmail account, then create a Google App Password for this backend. Use the App Password as `SMTP_PASS`; do not use your normal Google password. Never put this value in frontend code or commit it to Git.
 2. Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER` to the Gmail account, and `EMAIL_FROM` to that same address (optionally with a display name, such as `Flowtrack <you@gmail.com>`). Port 465 uses TLS; port 587 is also supported with STARTTLS.
 3. Add `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM` in Render's backend **Environment** settings. Keep the App Password server-side and use the exact frontend HTTPS origin for `FRONTEND_URL`, such as `https://auth-frontend-beige.vercel.app` (no trailing slash). Save the environment changes and deploy the backend.
-4. Test delivery in production with Postman:
+4. The configured `ADMIN_EMAIL` can claim the admin role by registering and verifying that mailbox. Do not remove the email verification requirement or allow arbitrary first signups to receive admin access. The role is stored in MySQL and persists across Render sleeps and restarts. Remove any obsolete `ADMIN_PASSWORD` environment value; it is no longer used.
+5. Test delivery in production with Postman:
    - `POST /api/auth/register` with JSON `{ "name": "Test User", "email": "recipient@example.com", "password": "TestPass123" }`; expect registration success and a verification email.
    - Follow the email link. The frontend verification page should call `GET /api/auth/verify-email?token=<token>` on the backend; expect a successful verification response. Login before verification should be rejected.
    - `POST /api/auth/resend-verification` with `{ "email": "recipient@example.com" }`; for an unverified account, confirm a new verification email arrives and that the previous link no longer works.

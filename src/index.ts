@@ -7,7 +7,6 @@ import authRoutes from './routes/authRoutes';
 import { verificationRoutes } from './routes/verificationRoutes';
 import userRoutes from './routes/userRoutes';
 import taskRoutes from './routes/taskRoutes';
-import { seedAdmin } from './seeds/adminSeeder';
 import { helmetMiddleware, corsMiddleware, apiLimiter } from './middleware/security';
 import { healthRoutes } from './routes/healthRoutes';
 
@@ -35,7 +34,6 @@ app.use(errorHandler);
 AppDataSource.initialize().then(async () => {
     console.log('✅ Database connected');
     await AppDataSource.runMigrations();
-    await seedAdmin(); 
     
     app.listen(config.port, () => console.log(`🚀 Server running on port ${config.port}`));
 }).catch(err => {

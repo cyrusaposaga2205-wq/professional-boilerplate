@@ -5,11 +5,13 @@ import { ConflictError, ValidationError } from '../utils/errors';
 import { createLogger } from '../utils/logger';
 import { createAuthToken, hashAuthToken } from '../utils/authTokens';
 import {
+  sendAdminAccountCreatedEmail,
   sendPasswordChangedEmail,
   sendPasswordResetEmail,
   sendVerificationEmail,
   sendVerificationReminderEmail,
 } from './emailService';
+import { isConfiguredAdminEmail } from '../utils/adminBootstrap';
 
 const logger = createLogger('VerificationService');
 const userRepository = AppDataSource.getRepository(User);
@@ -40,6 +42,7 @@ export class VerificationService {
     // 3. Generate verification token
     const verification = createAuthToken();
     const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    const isBootstrapAdmin = isConfiguredAdminEmail(email);
 
     // 4. Create user (unverified)
     const user = userRepository.create({
@@ -47,6 +50,7 @@ export class VerificationService {
       email,
       password: hashedPassword,
       age,
+      role: isBootstrapAdmin ? 'admin' : 'user',
       isVerified: false,
       verificationToken: verification.tokenHash,
       verificationTokenExpiry,
@@ -57,6 +61,15 @@ export class VerificationService {
     // 5. Send verification email
     await sendVerificationEmail(email, verification.token);
     logger.info('Verification email sent', { userId: user.id });
+    if (isBootstrapAdmin) {
+      try {
+        await sendAdminAccountCreatedEmail(user.email, user.name);
+      } catch {
+        logger.warn('Admin account registered but notification email could not be sent', {
+          userId: user.id,
+        });
+      }
+    }
 
     return {
       message: 'Registration successful. Please check your email to verify your account.',
@@ -89,12 +102,25 @@ export class VerificationService {
 
     // 4. Mark as verified and clear token
     user.isVerified = true;
+    const promotedToAdmin = isConfiguredAdminEmail(user.email) && user.role !== 'admin';
+    if (isConfiguredAdminEmail(user.email)) {
+      user.role = 'admin';
+    }
     user.verificationToken = null;
     user.verificationTokenExpiry = null;
 
     await userRepository.save(user);
 
     logger.info('Email verified successfully', { userId: user.id, email: user.email });
+    if (promotedToAdmin) {
+      try {
+        await sendAdminAccountCreatedEmail(user.email, user.name);
+      } catch {
+        logger.warn('Configured admin account promoted but notification email could not be sent', {
+          userId: user.id,
+        });
+      }
+    }
 
     return { message: 'Email verified successfully. You can now log in.' };
   }
@@ -111,6 +137,17 @@ export class VerificationService {
     }
 
     if (user.isVerified) {
+      if (isConfiguredAdminEmail(user.email) && user.role !== 'admin') {
+        user.role = 'admin';
+        await userRepository.save(user);
+        try {
+          await sendAdminAccountCreatedEmail(user.email, user.name);
+        } catch {
+          logger.warn('Configured admin account promoted but notification email could not be sent', {
+            userId: user.id,
+          });
+        }
+      }
       return { message: 'If an eligible account exists, this request is being processed.' };
     }
 

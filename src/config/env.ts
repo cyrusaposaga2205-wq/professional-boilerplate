@@ -35,7 +35,7 @@ const envSchema = Joi.object({
   // Email / Gmail SMTP
   SMTP_HOST: Joi.string().required(),
   SMTP_PORT: Joi.number().default(465),
-  SMTP_USER: Joi.string().email().required(),
+  SMTP_USER: Joi.string().required(),
   SMTP_PASS: Joi.string().min(1).required(),
   EMAIL_FROM: Joi.string()
     .trim()
@@ -49,11 +49,6 @@ const envSchema = Joi.object({
     })
     .required(),
   ADMIN_EMAIL: Joi.string().email().when('NODE_ENV', {
-    is: 'production',
-    then: Joi.required(),
-    otherwise: Joi.optional(),
-  }),
-  ADMIN_PASSWORD: Joi.string().min(16).when('NODE_ENV', {
     is: 'production',
     then: Joi.required(),
     otherwise: Joi.optional(),
@@ -86,7 +81,6 @@ const env = value as {
   SMTP_PASS: string;
   EMAIL_FROM: string;
   ADMIN_EMAIL?: string;
-  ADMIN_PASSWORD?: string;
 };
 
 if (env.NODE_ENV === 'production') {
@@ -102,7 +96,6 @@ if (env.NODE_ENV === 'production') {
     SMTP_PASS: env.SMTP_PASS,
     EMAIL_FROM: env.EMAIL_FROM,
     ADMIN_EMAIL: env.ADMIN_EMAIL,
-    ADMIN_PASSWORD: env.ADMIN_PASSWORD,
   };
   const placeholders = Object.entries(productionValues)
     .filter(([, setting]) => !setting || /your-|replace-with/i.test(setting))
@@ -144,6 +137,5 @@ export const config = {
   },
   admin: {
     email: env.ADMIN_EMAIL,
-    password: env.ADMIN_PASSWORD,
   },
 };

@@ -62,5 +62,5 @@ export const adminAccountCreatedEmail = (name: string, loginUrl: string) =>
         'Administrator Account Created',
         `<p style="color:#4b5563;line-height:1.7;">Hello ${escapeHtml(name)}, your administrator account has been created.</p>
          ${actionLink(loginUrl, 'Sign In')}
-         <p style="color:#6b7280;font-size:13px;line-height:1.6;">Sign in using the credentials provided to you securely. This email will never contain your password.</p>`
+         <p style="color:#6b7280;font-size:13px;line-height:1.6;">Verify your email address before signing in. This email will never contain your password.</p>`
     );

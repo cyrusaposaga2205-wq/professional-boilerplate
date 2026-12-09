@@ -5,12 +5,14 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config/env';
 import { UnauthorizedError, ConflictError, ValidationError } from '../utils/errors';
 import {
+    sendAdminAccountCreatedEmail,
     sendPasswordChangedEmail,
     sendPasswordResetEmail,
     sendVerificationEmail,
 } from './emailService';
 import { createAuthToken, hashAuthToken } from '../utils/authTokens';
 import { createLogger } from '../utils/logger';
+import { isConfiguredAdminEmail } from '../utils/adminBootstrap';
 
 const logger = createLogger('AuthService');
 
@@ -23,12 +25,13 @@ export class AuthService {
 
         const hashedPassword = await bcrypt.hash(data.password, 12);
         const verification = createAuthToken();
+        const isBootstrapAdmin = isConfiguredAdminEmail(data.email);
         
         const newUser = userRepository.create({
             name: data.name,
             email: data.email,
             password: hashedPassword,
-            role: 'user',
+            role: isBootstrapAdmin ? 'admin' : 'user',
             isActive: true,
             isVerified: false,
             verificationToken: verification.tokenHash,
@@ -37,6 +40,15 @@ export class AuthService {
 
         await userRepository.save(newUser);
         await sendVerificationEmail(newUser.email, verification.token);
+        if (isBootstrapAdmin) {
+            try {
+                await sendAdminAccountCreatedEmail(newUser.email, newUser.name);
+            } catch {
+                logger.warn('Admin account registered but notification email could not be sent', {
+                    userId: newUser.id,
+                });
+            }
+        }
         return { message: 'Registration successful. Please verify your email before logging in.' };
     }
 
