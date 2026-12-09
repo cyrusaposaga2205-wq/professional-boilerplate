@@ -1,35 +1,54 @@
+
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from '../config/env';
 
-const allowedDevOrigins = ['http://localhost:4200', 'http://localhost:3000'];
+const allowedDevOrigins = [
+  'http://localhost:4200',
+  'http://localhost:3000',
+];
+
+const allowedProdOrigins = [
+  config.frontendUrl,
+  'https://auth-frontend-beige.vercel.app',
+].filter(Boolean);
 
 export const helmetMiddleware = helmet();
 
 export const corsMiddleware = cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (e.g., Postman, curl, health checks)
+    // Allow requests without an origin (Postman, curl, etc.)
     if (!origin) {
       return callback(null, true);
     }
 
     if (config.isProd) {
-      if (origin === config.frontendUrl) {
+      if (allowedProdOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+
+      return callback(
+        new Error(`Origin not allowed by CORS: ${origin}`)
+      );
     }
 
     if (allowedDevOrigins.includes(origin)) {
       return callback(null, true);
     }
 
-    return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+    return callback(
+      new Error(`Origin not allowed by CORS: ${origin}`)
+    );
   },
+
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+  ],
 });
 
 export const apiLimiter = rateLimit({
