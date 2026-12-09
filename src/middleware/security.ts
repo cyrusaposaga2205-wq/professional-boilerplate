@@ -10,9 +10,11 @@ const allowedDevOrigins = [
 ];
 
 const allowedProdOrigins = [
-  config.frontendUrl,
+  config.frontendUrl.replace(/\/$/, ''),
   'https://auth-frontend-beige.vercel.app',
 ].filter(Boolean);
+
+const normalizeOrigin = (origin: string) => origin.replace(/\/$/, '');
 
 export const helmetMiddleware = helmet();
 
@@ -24,7 +26,7 @@ export const corsMiddleware = cors({
     }
 
     if (config.env === 'production') {
-      if (allowedProdOrigins.includes(origin)) {
+      if (allowedProdOrigins.includes(normalizeOrigin(origin))) {
         return callback(null, true);
       }
 
