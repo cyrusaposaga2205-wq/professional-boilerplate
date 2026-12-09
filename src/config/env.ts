@@ -1,90 +1,60 @@
 import dotenv from 'dotenv';
-import Joi from 'joi';
+import { z } from 'zod';
 
 dotenv.config();
 
-const envSchema = Joi.object({
-  NODE_ENV: Joi.string()
-    .valid('development', 'production', 'test')
-    .default('development'),
-  PORT: Joi.number().default(3000),
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
 
-  // Database - production uses cloud database
-  DB_HOST: Joi.string().required(),
-  DB_PORT: Joi.number().default(3306),
-  DB_USERNAME: Joi.string().required(),
-  DB_PASSWORD: Joi.string().allow('').when('NODE_ENV', {
-    is: 'production',
-    then: Joi.string().min(1).required(),
-    otherwise: Joi.string().allow('').required(),
+  // Database
+  DB_HOST: z.string().min(1),
+  DB_PORT: z.coerce.number().int().positive().default(3306),
+  DB_USERNAME: z.string().min(1),
+  DB_PASSWORD: z.string(),
+  DB_DATABASE: z.string().min(1),
+  DB_SSL: z.enum(['true', 'false']).default('false'),
+
+  FRONTEND_URL: z.string().url(),
+
+  JWT_SECRET: z.string().min(32),
+  JWT_EXPIRES_IN: z.string().default('24h'),
+
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'),
+  SMTP_USER: z.string().min(1),
+  SMTP_PASS: z.string().min(1),
+  EMAIL_FROM: z.string().trim().superRefine((value, context) => {
+    const angleAddress = value.match(/<([^<>]+)>\s*$/);
+    const address = angleAddress ? angleAddress[1] : value;
+    if (!z.string().email().safeParse(address).success) {
+      context.addIssue({ code: 'custom', message: 'Must contain a valid sender email address' });
+    }
   }),
-  DB_DATABASE: Joi.string().required(),
-  DB_SSL: Joi.boolean().when('NODE_ENV', {
-    is: 'production',
-    then: Joi.valid(true).required(),
-    otherwise: Joi.boolean().default(false),
-  }),
 
-  // JWT
-  JWT_SECRET: Joi.string().min(32).required(),
-  JWT_EXPIRES_IN: Joi.string().default('24h'),
+  ADMIN_EMAIL: z.string().email().optional(),
+  ADMIN_PASSWORD: z.string().min(16).optional(),
+  ADMIN_NAME: z.string().default('System Admin'),
+}).superRefine((env, context) => {
+  if (env.NODE_ENV !== 'production') {
+    return;
+  }
 
-  // Frontend URL for CORS
-  FRONTEND_URL: Joi.string().uri().required(),
+  if (!env.DB_PASSWORD) {
+    context.addIssue({ code: 'custom', path: ['DB_PASSWORD'], message: 'Required in production' });
+  }
+  if (env.DB_SSL !== 'true') {
+    context.addIssue({ code: 'custom', path: ['DB_SSL'], message: 'Must be enabled in production' });
+  }
+  if (!env.ADMIN_EMAIL) {
+    context.addIssue({ code: 'custom', path: ['ADMIN_EMAIL'], message: 'Required in production' });
+  }
+  if (!env.FRONTEND_URL.startsWith('https://')) {
+    context.addIssue({ code: 'custom', path: ['FRONTEND_URL'], message: 'Must use HTTPS in production' });
+  }
 
-  // Email / Gmail SMTP
-  SMTP_HOST: Joi.string().required(),
-  SMTP_PORT: Joi.number().default(465),
-  SMTP_USER: Joi.string().required(),
-  SMTP_PASS: Joi.string().min(1).required(),
-  EMAIL_FROM: Joi.string()
-    .trim()
-    .custom((value, helpers) => {
-      const angleAddress = value.match(/<([^<>]+)>\s*$/);
-      const address = angleAddress ? angleAddress[1] : value;
-      if (Joi.string().email().validate(address).error) {
-        return helpers.error('string.email');
-      }
-      return value;
-    })
-    .required(),
-  ADMIN_EMAIL: Joi.string().email().when('NODE_ENV', {
-    is: 'production',
-    then: Joi.required(),
-    otherwise: Joi.optional(),
-  }),
-}).unknown();
-
-const { error, value } = envSchema.validate(process.env, {
-  abortEarly: false,
-});
-
-if (error) {
-  throw new Error(`Environment validation failed: ${error.message}`);
-}
-
-const env = value as {
-  NODE_ENV: 'development' | 'production' | 'test';
-  PORT: number;
-  DB_HOST: string;
-  DB_PORT: number;
-  DB_USERNAME: string;
-  DB_PASSWORD: string;
-  DB_DATABASE: string;
-  DB_SSL: boolean;
-  JWT_SECRET: string;
-  JWT_EXPIRES_IN: string;
-  FRONTEND_URL: string;
-  SMTP_HOST: string;
-  SMTP_PORT: number;
-  SMTP_USER: string;
-  SMTP_PASS: string;
-  EMAIL_FROM: string;
-  ADMIN_EMAIL?: string;
-};
-
-if (env.NODE_ENV === 'production') {
-  const productionValues: Record<string, string | undefined> = {
+  const requiredValues: Record<string, string | undefined> = {
     DB_HOST: env.DB_HOST,
     DB_USERNAME: env.DB_USERNAME,
     DB_PASSWORD: env.DB_PASSWORD,
@@ -97,45 +67,54 @@ if (env.NODE_ENV === 'production') {
     EMAIL_FROM: env.EMAIL_FROM,
     ADMIN_EMAIL: env.ADMIN_EMAIL,
   };
-  const placeholders = Object.entries(productionValues)
-    .filter(([, setting]) => !setting || /your-|replace-with/i.test(setting))
+  const placeholders = Object.entries(requiredValues)
+    .filter(([, value]) => !value || /your-|replace-with/i.test(value))
     .map(([name]) => name);
 
   if (placeholders.length > 0) {
-    throw new Error(`Production environment contains placeholder values: ${placeholders.join(', ')}`);
+    context.addIssue({
+      code: 'custom',
+      message: `Production environment contains placeholder values: ${placeholders.join(', ')}`,
+    });
   }
-  if (!env.FRONTEND_URL.startsWith('https://')) {
-    throw new Error('Production FRONTEND_URL must use HTTPS');
-  }
+});
+
+const _env = envSchema.safeParse(process.env);
+
+if (!_env.success) {
+  console.error('❌ Invalid environment variables:', _env.error.format());
+  throw new Error('Environment validation failed');
 }
 
 export const config = {
-  env: env.NODE_ENV,
-  isDev: env.NODE_ENV === 'development',
-  isProd: env.NODE_ENV === 'production',
-  isTest: env.NODE_ENV === 'test',
-  port: env.PORT,
-  frontendUrl: env.FRONTEND_URL,
+  env: _env.data.NODE_ENV,
+  isDev: _env.data.NODE_ENV === 'development',
+  isProd: _env.data.NODE_ENV === 'production',
+  isTest: _env.data.NODE_ENV === 'test',
+  port: _env.data.PORT,
+  frontendUrl: _env.data.FRONTEND_URL,
   db: {
-    host: env.DB_HOST,
-    port: env.DB_PORT,
-    username: env.DB_USERNAME,
-    password: env.DB_PASSWORD,
-    database: env.DB_DATABASE,
-    ssl: env.DB_SSL,
+    host: _env.data.DB_HOST,
+    port: _env.data.DB_PORT,
+    username: _env.data.DB_USERNAME,
+    password: _env.data.DB_PASSWORD,
+    database: _env.data.DB_DATABASE,
+    ssl: _env.data.DB_SSL === 'true',
   },
   jwt: {
-    secret: env.JWT_SECRET,
-    expiresIn: env.JWT_EXPIRES_IN,
+    secret: _env.data.JWT_SECRET,
+    expiresIn: _env.data.JWT_EXPIRES_IN,
   },
   email: {
-    host: env.SMTP_HOST,
-    port: env.SMTP_PORT,
-    user: env.SMTP_USER,
-    pass: env.SMTP_PASS,
-    from: env.EMAIL_FROM,
+    host: _env.data.SMTP_HOST,
+    port: _env.data.SMTP_PORT,
+    user: _env.data.SMTP_USER,
+    pass: _env.data.SMTP_PASS,
+    from: _env.data.EMAIL_FROM,
   },
   admin: {
-    email: env.ADMIN_EMAIL,
+    email: _env.data.ADMIN_EMAIL,
+    password: _env.data.ADMIN_PASSWORD, // <-- This fixes your TypeScript error
+    name: _env.data.ADMIN_NAME,
   },
 };

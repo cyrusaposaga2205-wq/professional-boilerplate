@@ -23,7 +23,7 @@ export const corsMiddleware = cors({
       return callback(null, true);
     }
 
-    if (config.isProd) {
+    if (config.env === 'production') {
       if (allowedProdOrigins.includes(origin)) {
         return callback(null, true);
       }
