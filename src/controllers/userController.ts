@@ -1,56 +1,69 @@
 import { Request, Response } from 'express';
-import { UserService } from '../services/userService';
-import { sendSuccess, sendCreated, sendNoContent, sendPaginated, createPaginationMeta } from '../utils/response';
-import { createLogger } from '../utils/logger';
-
-const logger = createLogger('UserController');
+import { AppDataSource } from '../config/data-source';
+import { User } from '../entities/User';
+import { asyncHandler } from '../utils/asyncHandler';
+import { NotFoundError, ValidationError } from '../utils/errors';
 
 export class UserController {
-    static async getAll(req: Request, res: Response) {
-        const { page = 1, limit = 10, sort = 'createdAt', order = 'DESC' } = req.query;
+    static getAllUsers = asyncHandler(async (req: Request, res: Response) => {
+        const userRepository = AppDataSource.getRepository(User);
+        const users = await userRepository.find({ order: { createdAt: 'DESC' } });
         
-        const [users, total] = await UserService.findAll({
-            page: Number(page),
-            limit: Number(limit),
-            sort: sort as string,
-            order: order as 'ASC' | 'DESC',
-        });
-        
-        const meta = createPaginationMeta(total, Number(page), Number(limit));
-        
-        logger.info('Users retrieved', { count: total, page, limit });
-        sendPaginated(res, users, meta);
-    }
+        const safeUsers = users.map(user => ({
+            id: user.id, name: user.name, email: user.email,
+            role: user.role, isActive: user.isActive, createdAt: user.createdAt
+        }));
+        res.status(200).json({ success: true, data: safeUsers });
+    });
 
-    static async getById(req: Request, res: Response) {
-        const id = Number(req.params.id);
-        const user = await UserService.findById(id);
+    static promoteUser = asyncHandler(async (req: Request, res: Response) => {
+        const userRepository = AppDataSource.getRepository(User);
+        const userId = parseInt(req.params.id as string, 10); 
+        const user = await userRepository.findOne({ where: { id: userId } });
         
-        logger.info('User retrieved', { userId: id });
-        sendSuccess(res, user);
-    }
+        if (!user) throw new NotFoundError('User', userId);
+        if (user.role === 'admin') throw new ValidationError('User is already an admin');
 
-    static async create(req: Request, res: Response) {
-        const user = await UserService.create(req.body);
-        
-        logger.info('User created', { userId: user.id, email: user.email });
-        sendCreated(res, user, 'User created successfully');
-    }
+        user.role = 'admin';
+        await userRepository.save(user);
 
-    static async update(req: Request, res: Response) {
-        const id = Number(req.params.id);
-        const user = await UserService.update(id, req.body);
-        
-        logger.info('User updated', { userId: id });
-        sendSuccess(res, user, 'User updated successfully');
-    }
+        const { password, ...safeUser } = user;
+        res.status(200).json({ success: true, data: safeUser, message: 'User promoted to admin' });
+    });
 
-    static async delete(req: Request, res: Response) {
-        const id = Number(req.params.id);
-        await UserService.delete(id);
+    // 👇 NEW: Demote User Route
+    static demoteUser = asyncHandler(async (req: Request, res: Response) => {
+        const userRepository = AppDataSource.getRepository(User);
+        const userId = parseInt(req.params.id as string, 10); 
+        const user = await userRepository.findOne({ where: { id: userId } });
         
-        logger.info('User deleted', { userId: id });
-        sendNoContent(res);
-    }
+        if (!user) throw new NotFoundError('User', userId);
+        if (user.role === 'user') throw new ValidationError('User is already a regular user');
+
+        // Prevent demoting the last admin
+        const adminCount = await userRepository.count({ where: { role: 'admin' } });
+        if (adminCount <= 1) throw new ValidationError('Cannot demote the last administrator');
+
+        user.role = 'user';
+        await userRepository.save(user);
+
+        const { password, ...safeUser } = user;
+        res.status(200).json({ success: true, data: safeUser, message: 'User demoted to regular user' });
+    });
+
+    static updateUserStatus = asyncHandler(async (req: Request, res: Response) => {
+        const userRepository = AppDataSource.getRepository(User);
+        const { disabled } = req.body;
+        const userId = parseInt(req.params.id as string, 10); 
+        const user = await userRepository.findOne({ where: { id: userId } });
+        
+        if (!user) throw new NotFoundError('User', userId);
+        if (user.role === 'admin') throw new ValidationError('Cannot disable an admin account');
+
+        user.isActive = !disabled;
+        await userRepository.save(user);
+
+        const { password, ...safeUser } = user;
+        res.status(200).json({ success: true, data: safeUser });
+    });
 }
-

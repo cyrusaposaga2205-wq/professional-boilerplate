@@ -35,6 +35,12 @@ export const errorHandler = (
         errorCode = 'INVALID_JSON';
         message = 'Invalid JSON in request body';
     }
+    else if (err.name === 'MulterError') {
+        statusCode = err.message === 'File too large' ? 413 : 400;
+        errorCode = statusCode === 413 ? 'FILE_TOO_LARGE' : 'INVALID_UPLOAD';
+        message = statusCode === 413 ? 'Uploaded file exceeds the 5 MB limit' : 'Invalid file upload';
+        isOperational = true;
+    }
     else {
         logger.error('Unexpected error:', err);
     }

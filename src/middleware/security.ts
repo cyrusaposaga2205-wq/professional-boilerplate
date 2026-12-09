@@ -1,31 +1,43 @@
-
-import helmet from 'helmet';
 import cors from 'cors';
+import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from '../config/env';
 
-export const helmetMiddleware = helmet({
-    contentSecurityPolicy: config.isProd ? undefined : false,
-    crossOriginEmbedderPolicy: false,
-});
+const allowedDevOrigins = ['http://localhost:4200', 'http://localhost:3000'];
+
+export const helmetMiddleware = helmet();
 
 export const corsMiddleware = cors({
-    origin: config.frontendUrl,
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  origin: (origin, callback) => {
+    // Allow requests with no origin (e.g., Postman, curl, health checks)
+    if (!origin) {
+      return callback(null, true);
+    }
+
+    if (config.isProd) {
+      if (origin === config.frontendUrl) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+    }
+
+    if (allowedDevOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
 });
 
 export const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 100,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-        success: false,
-        error: {
-            code: 'RATE_LIMIT_EXCEEDED',
-            message: 'Too many requests, please try again later',
-        },
-    },
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message: 'Too many requests, please try again later.',
+  },
 });

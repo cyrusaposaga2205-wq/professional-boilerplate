@@ -1,82 +1,33 @@
 import { Request, Response, NextFunction } from 'express';
-import { AuthService } from '../services/authService';
+import jwt from 'jsonwebtoken';
+import { config } from '../config/env';
 import { UnauthorizedError } from '../utils/errors';
-import { createLogger } from '../utils/logger';
+import { AppDataSource } from '../config/data-source';
+import { User } from '../entities/User';
 
+export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
+    const [scheme, token] = req.headers.authorization?.split(' ') ?? [];
+    if (scheme !== 'Bearer' || !token) {
+        return next(new UnauthorizedError('No valid bearer token provided'));
+    }
 
-const logger = createLogger('AuthMiddleware');
+    let decoded: string | jwt.JwtPayload;
+    try {
+        decoded = jwt.verify(token, config.jwt.secret);
+    } catch {
+        return next(new UnauthorizedError('Invalid or expired token'));
+    }
 
+    if (typeof decoded !== 'object' || typeof decoded.id !== 'number') {
+        return next(new UnauthorizedError('Invalid or expired token'));
+    }
 
-// Extend Express Request type to include user
-declare global {
-   namespace Express {
-       interface Request {
-           user?: {
-               userId: number;
-               email: string;
-           };
-       }
-   }
-}
+    const user = await AppDataSource.getRepository(User).findOne({
+        where: { id: decoded.id },
+    });
+    if (!user) return next(new UnauthorizedError('User no longer exists'));
+    if (!user.isActive) return next(new UnauthorizedError('Account is disabled'));
 
-
-/**
-* Authentication middleware
-* Extracts and validates JWT token from Authorization header
-*/
-export const authMiddleware = async (
-   req: Request,
-   res: Response,
-   next: NextFunction
-) => {
-   try {
-       // 1. Extract token from Authorization header
-       const authHeader = req.headers.authorization;
-
-
-       if (!authHeader) {
-           throw new UnauthorizedError('No token provided');
-       }
-
-
-       // 2. Check format: "Bearer <token>"
-       if (!authHeader.startsWith('Bearer ')) {
-           throw new UnauthorizedError('Invalid token format. Use: Bearer <token>');
-       }
-
-
-       // 3. Extract token
-       const token = authHeader.split(' ')[1];
-
-
-       if (!token) {
-           throw new UnauthorizedError('No token provided');
-       }
-
-
-       // 4. Verify token
-       const decoded = await AuthService.verifyToken(token);
-
-
-       // 5. Attach user data to request
-       req.user = decoded;
-
-
-       logger.debug('Token validated', { userId: decoded.userId });
-
-
-       // 6. Continue to next middleware/route
-       next();
-   } catch (error) {
-       if (error instanceof UnauthorizedError) {
-           logger.warn('Authentication failed', {
-               path: req.path,
-               error: error.message,
-           });
-           next(error);
-       } else {
-           logger.error('Auth middleware error', { error });
-           next(new UnauthorizedError('Authentication failed'));
-       }
-   }
+    req.user = user;
+    next();
 };

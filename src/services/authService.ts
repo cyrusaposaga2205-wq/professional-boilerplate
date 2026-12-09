@@ -1,146 +1,101 @@
-import jwt from 'jsonwebtoken';
-import bcrypt from 'bcrypt';
 import { AppDataSource } from '../config/data-source';
 import { User } from '../entities/User';
-import { UnauthorizedError } from '../utils/errors';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { config } from '../config/env';
-import { createLogger } from '../utils/logger';
-
-const logger = createLogger('AuthService');
-const userRepository = AppDataSource.getRepository(User);
-
-interface LoginInput {
-  email: string;
-  password: string;
-}
-
-interface TokenPayload {
-  userId: number;
-  email: string;
-}
-
-interface AuthResponse {
-  token: string;
-  user: {
-    id: number;
-    email: string;
-    name: string;
-  };
-}
+import { UnauthorizedError, ConflictError, ValidationError } from '../utils/errors';
+import { sendPasswordResetEmail } from './emailService';
+import { sendVerificationEmail } from './emailService';
 
 export class AuthService {
-  /**
-   * Login user and generate JWT token
-   */
-  static async login(input: LoginInput): Promise<AuthResponse> {
-    const { email, password } = input;
+    static async register(data: any) {
+        const userRepository = AppDataSource.getRepository(User);
+        
+        const existing = await userRepository.findOne({ where: { email: data.email } });
+        if (existing) throw new ConflictError('Email already in use');
 
-    // 1. Find user by email (include password for comparison)
-    const user = await userRepository.findOne({
-      where: { email },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        password: true,
-        isActive: true,
-        isVerified: true,
-      },
-    });
+        const hashedPassword = await bcrypt.hash(data.password, 12);
+        const verificationToken = crypto.randomBytes(32).toString('hex');
+        
+        const newUser = userRepository.create({
+            name: data.name,
+            email: data.email,
+            password: hashedPassword,
+            role: 'user',
+            isActive: true,
+            isVerified: false,
+            verificationToken,
+            verificationTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        });
 
-    if (!user) {
-      logger.warn('Login attempt with non-existent email', { email });
-      throw new UnauthorizedError('Invalid email or password');
+        await userRepository.save(newUser);
+        await sendVerificationEmail(newUser.email, verificationToken);
+        return { message: 'Registration successful. Please verify your email before logging in.' };
     }
 
-    // Check if email is verified
-    if (!user.isVerified) {
-      logger.warn('Login attempt for unverified account', { email });
-      throw new UnauthorizedError(
-        'Please verify your email address before logging in. Check your inbox for the verification link.'
-      );
+    static async login(email: string, password: string) {
+        const userRepository = AppDataSource.getRepository(User);
+        const user = await userRepository.findOne({ where: { email } });
+
+        if (!user) throw new UnauthorizedError('Invalid email or password');
+        if (!user.isActive) throw new UnauthorizedError('Account is disabled');
+        if (!user.isVerified) throw new UnauthorizedError('Please verify your email before logging in');
+
+        const isMatch = await bcrypt.compare(password, user.password);
+        if (!isMatch) throw new UnauthorizedError('Invalid email or password');
+
+        const token = jwt.sign(
+            { id: user.id, role: user.role }, 
+            config.jwt.secret as string, 
+            { expiresIn: config.jwt.expiresIn as jwt.SignOptions['expiresIn'] }
+        );
+
+        return {
+            token,
+            user: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: user.role,
+                isActive: user.isActive,
+                createdAt: user.createdAt
+            }
+        };
     }
 
-    // 2. Check if user is active
-    if (!user.isActive) {
-      logger.warn('Login attempt for inactive account', { email });
-      throw new UnauthorizedError('Account is deactivated');
+    static async forgotPassword(email: string) {
+        const userRepository = AppDataSource.getRepository(User);
+        const user = await userRepository.findOne({ where: { email } });
+
+        if (!user) return { message: 'If that email exists, a reset link has been sent.' };
+        if (!user.isVerified) return { message: 'If that email exists, a reset link has been sent.' };
+
+        const resetToken = crypto.randomBytes(32).toString('hex');
+        user.resetPasswordToken = resetToken;
+        user.resetPasswordExpiry = new Date(Date.now() + 60 * 60 * 1000);
+        
+        await userRepository.save(user);
+
+        await sendPasswordResetEmail(user.email, resetToken);
+
+        return { message: 'If that email exists, a reset link has been sent.' };
     }
 
-    // 3. Compare passwords with bcrypt
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    static async resetPassword(token: string, newPassword: string) {
+        const userRepository = AppDataSource.getRepository(User);
+        const user = await userRepository.findOne({ where: { resetPasswordToken: token } });
 
-    if (!isPasswordValid) {
-      logger.warn('Login attempt with wrong password', { email });
-      throw new UnauthorizedError('Invalid email or password');
+        if (!user) throw new ValidationError('Invalid or expired reset token');
+        if (!user.resetPasswordExpiry || user.resetPasswordExpiry < new Date()) {
+            throw new ValidationError('Reset token has expired');
+        }
+
+        user.password = await bcrypt.hash(newPassword, 12);
+        user.resetPasswordToken = null;
+        user.resetPasswordExpiry = null;
+        
+        await userRepository.save(user);
+        return { message: 'Password reset successful. You can now log in.' };
     }
-
-    // 4. Generate JWT token
-    const tokenPayload: TokenPayload = {
-      userId: user.id,
-      email: user.email,
-    };
-
-    const token = jwt.sign(tokenPayload, config.jwt.secret, {
-      expiresIn: config.jwt.expiresIn as jwt.SignOptions['expiresIn'],
-    });
-
-    logger.info('User logged in successfully', { userId: user.id, email });
-
-    // 5. Return token and user data (without password)
-    return {
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-      },
-    };
-  }
-
-  /**
-   * Verify JWT token and return decoded payload
-   */
-  static async verifyToken(token: string): Promise<TokenPayload> {
-    try {
-      const decoded = jwt.verify(token, config.jwt.secret) as TokenPayload;
-      return decoded;
-    } catch (error) {
-      if (error instanceof Error && error.name === 'TokenExpiredError') {
-        throw new UnauthorizedError('Token has expired');
-      }
-      if (error instanceof Error && error.name === 'JsonWebTokenError') {
-        throw new UnauthorizedError('Invalid token');
-      }
-      throw new UnauthorizedError('Authentication failed');
-    }
-  }
-
-  /**
-   * Get user from token (useful for getting full user data)
-   */
-  static async getUserFromToken(token: string): Promise<User> {
-    const decoded = await this.verifyToken(token);
-
-    const user = await userRepository.findOne({
-      where: { id: decoded.userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isActive: true,
-        createdAt: true,
-      },
-    });
-
-    if (!user) {
-      throw new UnauthorizedError('User not found');
-    }
-
-    if (!user.isActive) {
-      throw new UnauthorizedError('Account is deactivated');
-    }
-
-    return user;
-  }
 }

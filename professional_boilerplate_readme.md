@@ -8,6 +8,7 @@ A production-ready RESTful API built with **Node.js**, **Express**, **TypeScript
 
 - [Tech Stack](#tech-stack)
 - [Getting Started](#getting-started)
+- [Production Deployment](#production-deployment)
 - [Authentication Flow](#authentication-flow)
 - [How to Get a Token (Login Endpoint)](#how-to-get-a-token-login-endpoint)
 - [How to Use the Token (`Authorization` Header)](#how-to-use-the-token-authorization-header)
@@ -39,30 +40,28 @@ A production-ready RESTful API built with **Node.js**, **Express**, **TypeScript
    ```
 
 3. **Configure `.env`:**
-   Create a `.env` file in the root directory using the variables below:
-   ```env
-   NODE_ENV=development
-   PORT=3000
-
-   # Database
-   DB_HOST=localhost
-   DB_PORT=3306
-   DB_USERNAME=root
-   DB_PASSWORD=your_mysql_password
-   DB_DATABASE=boilerplate_db
-
-   # Frontend URL for CORS
-   FRONTEND_URL=http://localhost:4200
-
-   # JWT Configuration
-   JWT_SECRET=paste-your-generated-64-byte-hex-secret-here
-   JWT_EXPIRES_IN=24h
-   ```
+   Copy `.env.example` to `.env`, then set the database, frontend, JWT, and SMTP values for your environment. Use `NODE_ENV=development` and `DB_SSL=false` for local development.
 
 4. **Start the development server:**
    ```bash
    npm run dev
    ```
+
+---
+
+## Production Deployment
+
+1. Configure the environment variables from `.env.example` in your hosting provider's secret manager. Set `NODE_ENV=production`, enable `DB_SSL`, use an HTTPS `FRONTEND_URL`, and provide real database, SMTP, `ADMIN_EMAIL`, and strong `ADMIN_PASSWORD` values. Generate a unique `JWT_SECRET`; production startup rejects placeholder settings.
+2. Use Node.js 20 or newer, install build dependencies, and build:
+   ```bash
+   npm ci --include=dev
+   npm run build
+   ```
+3. After taking a database backup, apply migrations with `npm run migration:run`. This uses the compiled migration files and works after dev dependencies are pruned. Startup also applies any remaining migrations before listening.
+4. Deploy with `npm start`. The service creates the configured admin account if it does not exist.
+5. Configure the platform's health check to `GET /api/health`. Keep uploaded files on persistent storage if the deployment platform uses ephemeral filesystems.
+
+Do not commit `.env` or paste secrets into source files. Rotate credentials if they have ever been committed or shared.
 
 ---
 

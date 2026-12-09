@@ -1,4 +1,4 @@
-import * as dotenv from 'dotenv';
+import dotenv from 'dotenv';
 import Joi from 'joi';
 
 dotenv.config();
@@ -8,33 +8,102 @@ const envSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().default(3000),
+
+  // Database - production uses cloud database
   DB_HOST: Joi.string().required(),
   DB_PORT: Joi.number().default(3306),
   DB_USERNAME: Joi.string().required(),
-  DB_PASSWORD: Joi.string().required(),
+  DB_PASSWORD: Joi.string().allow('').when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().min(1).required(),
+    otherwise: Joi.string().allow('').required(),
+  }),
   DB_DATABASE: Joi.string().required(),
-  FRONTEND_URL: Joi.string().uri().default('http://localhost:4200'),
+  DB_SSL: Joi.boolean().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.valid(true).required(),
+    otherwise: Joi.boolean().default(false),
+  }),
 
-  // JWT configuration
+  // JWT
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_EXPIRES_IN: Joi.string().default('24h'),
 
-  // Email configuration
+  // Frontend URL for CORS
+  FRONTEND_URL: Joi.string().uri().required(),
+
+  // Email / SMTP
   SMTP_HOST: Joi.string().required(),
   SMTP_PORT: Joi.number().default(587),
   SMTP_USER: Joi.string().required(),
   SMTP_PASS: Joi.string().required(),
   EMAIL_FROM: Joi.string().email().required(),
+  ADMIN_EMAIL: Joi.string().email().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional(),
+  }),
+  ADMIN_PASSWORD: Joi.string().min(16).when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional(),
+  }),
 }).unknown();
 
-const { value: env, error } = envSchema
-  .prefs({
-    errors: { label: 'key' },
-  })
-  .validate(process.env);
+const { error, value } = envSchema.validate(process.env, {
+  abortEarly: false,
+});
 
 if (error) {
-  throw new Error(`Environment validation error: ${error.message}`);
+  throw new Error(`Environment validation failed: ${error.message}`);
+}
+
+const env = value as {
+  NODE_ENV: 'development' | 'production' | 'test';
+  PORT: number;
+  DB_HOST: string;
+  DB_PORT: number;
+  DB_USERNAME: string;
+  DB_PASSWORD: string;
+  DB_DATABASE: string;
+  DB_SSL: boolean;
+  JWT_SECRET: string;
+  JWT_EXPIRES_IN: string;
+  FRONTEND_URL: string;
+  SMTP_HOST: string;
+  SMTP_PORT: number;
+  SMTP_USER: string;
+  SMTP_PASS: string;
+  EMAIL_FROM: string;
+  ADMIN_EMAIL?: string;
+  ADMIN_PASSWORD?: string;
+};
+
+if (env.NODE_ENV === 'production') {
+  const productionValues: Record<string, string | undefined> = {
+    DB_HOST: env.DB_HOST,
+    DB_USERNAME: env.DB_USERNAME,
+    DB_PASSWORD: env.DB_PASSWORD,
+    DB_DATABASE: env.DB_DATABASE,
+    JWT_SECRET: env.JWT_SECRET,
+    FRONTEND_URL: env.FRONTEND_URL,
+    SMTP_HOST: env.SMTP_HOST,
+    SMTP_USER: env.SMTP_USER,
+    SMTP_PASS: env.SMTP_PASS,
+    EMAIL_FROM: env.EMAIL_FROM,
+    ADMIN_EMAIL: env.ADMIN_EMAIL,
+    ADMIN_PASSWORD: env.ADMIN_PASSWORD,
+  };
+  const placeholders = Object.entries(productionValues)
+    .filter(([, setting]) => !setting || /your-|replace-with/i.test(setting))
+    .map(([name]) => name);
+
+  if (placeholders.length > 0) {
+    throw new Error(`Production environment contains placeholder values: ${placeholders.join(', ')}`);
+  }
+  if (!env.FRONTEND_URL.startsWith('https://')) {
+    throw new Error('Production FRONTEND_URL must use HTTPS');
+  }
 }
 
 export const config = {
@@ -43,14 +112,15 @@ export const config = {
   isProd: env.NODE_ENV === 'production',
   isTest: env.NODE_ENV === 'test',
   port: env.PORT,
+  frontendUrl: env.FRONTEND_URL,
   db: {
     host: env.DB_HOST,
     port: env.DB_PORT,
     username: env.DB_USERNAME,
     password: env.DB_PASSWORD,
     database: env.DB_DATABASE,
+    ssl: env.DB_SSL,
   },
-  frontendUrl: env.FRONTEND_URL,
   jwt: {
     secret: env.JWT_SECRET,
     expiresIn: env.JWT_EXPIRES_IN,
@@ -61,5 +131,9 @@ export const config = {
     user: env.SMTP_USER,
     pass: env.SMTP_PASS,
     from: env.EMAIL_FROM,
+  },
+  admin: {
+    email: env.ADMIN_EMAIL,
+    password: env.ADMIN_PASSWORD,
   },
 };

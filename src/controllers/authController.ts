@@ -1,45 +1,25 @@
 import { Request, Response } from 'express';
 import { AuthService } from '../services/authService';
-import { UnauthorizedError } from '../utils/errors';
-import { sendSuccess } from '../utils/response';
-import { createLogger } from '../utils/logger';
-
-
-const logger = createLogger('AuthController');
-
+import { asyncHandler } from '../utils/asyncHandler';
 
 export class AuthController {
-   /**
-    * POST /api/auth/login
-    */
-   static async login(req: Request, res: Response) {
-       const { email, password } = req.body;
+    static register = asyncHandler(async (req: Request, res: Response) => {
+        const result = await AuthService.register(req.body);
+        res.status(201).json({ success: true, data: result });
+    });
 
+    static login = asyncHandler(async (req: Request, res: Response) => {
+        const result = await AuthService.login(req.body.email, req.body.password);
+        res.status(200).json({ success: true, data: result });
+    });
 
-       const authResponse = await AuthService.login({ email, password });
+    static forgotPassword = asyncHandler(async (req: Request, res: Response) => {
+        const result = await AuthService.forgotPassword(req.body.email);
+        res.status(200).json({ success: true, message: result.message });
+    });
 
-
-       logger.info('Login successful', { userId: authResponse.user.id });
-       sendSuccess(res, authResponse, 'Login successful');
-   }
-
-
-   /**
-    * GET /api/auth/me - Get current user from token
-    */
-   static async getMe(req: Request, res: Response) {
-       const authHeader = req.headers.authorization;
-
-
-       if (!authHeader || !authHeader.startsWith('Bearer ')) {
-           throw new UnauthorizedError('No token provided');
-       }
-
-
-       const token = authHeader.split(' ')[1];
-       const user = await AuthService.getUserFromToken(token);
-
-
-       sendSuccess(res, user);
-   }
+    static resetPassword = asyncHandler(async (req: Request, res: Response) => {
+        const result = await AuthService.resetPassword(req.body.token, req.body.newPassword);
+        res.status(200).json({ success: true, message: result.message });
+    });
 }

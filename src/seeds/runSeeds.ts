@@ -11,6 +11,7 @@ const runSeeds = async () => {
         await seedUsers();
         
         logger.info('✅ All seeds completed');
+        await AppDataSource.destroy();
         process.exit(0);
     } catch (error) {
         logger.error('❌ Seeding failed:', error);

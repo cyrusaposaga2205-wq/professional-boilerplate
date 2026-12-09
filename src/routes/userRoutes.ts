@@ -1,50 +1,14 @@
 import { Router } from 'express';
 import { UserController } from '../controllers/userController';
-import { validate } from '../middleware/validate';
-import {
-    createUserSchema,
-    updateUserSchema,
-    idParamSchema,
-    paginationQuerySchema,
-} from '../dto/user.dto';
-import { asyncHandler } from '../utils/asyncHandler';
-import { authMiddleware } from '../middleware/auth';
+import { authenticate } from '../middleware/auth';
+import { requireAdmin } from '../middleware/role';
 
-export const userRoutes = Router();
+const router = Router();
+router.use(authenticate, requireAdmin);
 
-// Public registration route
-userRoutes.post(
-    '/',
-    validate(createUserSchema),
-    asyncHandler(UserController.create)
-);
+router.get('/', UserController.getAllUsers);
+router.patch('/:id/promote', UserController.promoteUser);
+router.patch('/:id/demote', UserController.demoteUser); // 👈 ADD THIS
+router.patch('/:id/status', UserController.updateUserStatus);
 
-// Protected routes
-userRoutes.get(
-    '/',
-    authMiddleware,
-    validate(paginationQuerySchema, 'query'),
-    asyncHandler(UserController.getAll)
-);
-
-userRoutes.get(
-    '/:id',
-    authMiddleware,
-    validate(idParamSchema, 'params'),
-    asyncHandler(UserController.getById)
-);
-
-userRoutes.put(
-    '/:id',
-    authMiddleware,
-    validate(idParamSchema, 'params'),
-    validate(updateUserSchema),
-    asyncHandler(UserController.update)
-);
-
-userRoutes.delete(
-    '/:id',
-    authMiddleware,
-    validate(idParamSchema, 'params'),
-    asyncHandler(UserController.delete)
-);
+export default router;

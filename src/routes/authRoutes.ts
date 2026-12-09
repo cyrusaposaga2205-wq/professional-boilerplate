@@ -2,29 +2,13 @@ import { Router } from 'express';
 import { AuthController } from '../controllers/authController';
 import { validate } from '../middleware/validate';
 import { loginSchema } from '../dto/auth.dto';
-import { asyncHandler } from '../utils/asyncHandler';
-import { authMiddleware } from '../middleware/auth';
-import { verificationRoutes } from './verificationRoutes';  // ← Add this
+import { emailSchema, registerSchema, resetPasswordSchema } from '../dto/verification.dto';
 
+const router = Router();
 
-export const authRoutes = Router();
+router.post('/register', validate(registerSchema), AuthController.register);
+router.post('/login', validate(loginSchema), AuthController.login);
+router.post('/forgot-password', validate(emailSchema), AuthController.forgotPassword);
+router.post('/reset-password', validate(resetPasswordSchema), AuthController.resetPassword);
 
-
-// Mount verification routes
-authRoutes.use('/', verificationRoutes);  // ← Add this
-
-
-// POST /api/auth/login
-authRoutes.post(
-   '/login',
-   validate(loginSchema),
-   asyncHandler(AuthController.login)
-);
-
-
-// GET /api/auth/me
-authRoutes.get(
-   '/me',
-   authMiddleware,
-   asyncHandler(AuthController.getMe)
-);
+export default router;
