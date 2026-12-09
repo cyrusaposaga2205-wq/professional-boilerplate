@@ -1,4 +1,4 @@
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import { config } from '../config/env';
 import { createLogger } from '../utils/logger';
 import {
@@ -8,36 +8,43 @@ import {
     verificationEmail,
 } from './emailTemplates';
 
-const resend = new Resend(config.resendApiKey);
+const transporter = nodemailer.createTransport({
+    host: config.email.host,
+    port: config.email.port,
+    secure: config.email.port === 465,
+    requireTLS: config.email.port !== 465,
+    tls: { rejectUnauthorized: true },
+    auth: {
+        user: config.email.user,
+        pass: config.email.pass,
+    },
+});
 const logger = createLogger('EmailService');
 
 export async function sendEmail(to: string, subject: string, html: string) {
     try {
-        const { data, error } = await resend.emails.send({
+        const info = await transporter.sendMail({
             from: config.email.from,
             to,
             subject,
             html,
         });
 
-        if (error) {
-            throw new Error(error.message);
-        }
-        if (!data) {
-            throw new Error('Resend returned no email result');
+        if (info.accepted.length === 0) {
+            throw new Error('SMTP server did not accept the recipient');
         }
 
-        logger.info('Email accepted by Resend', {
+        logger.info('Email accepted by SMTP server', {
             recipient: to,
             subject,
-            emailId: data.id,
+            messageId: info.messageId,
         });
-        return data;
+        return info;
     } catch (error) {
         logger.error('Email delivery request failed', {
             recipient: to,
             subject,
-            error: error instanceof Error ? error.message : 'Unknown Resend error',
+            error: error instanceof Error ? error.message : 'Unknown SMTP error',
         });
         throw error;
     }
