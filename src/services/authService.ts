@@ -2,11 +2,17 @@ import { AppDataSource } from '../config/data-source';
 import { User } from '../entities/User';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
 import { config } from '../config/env';
 import { UnauthorizedError, ConflictError, ValidationError } from '../utils/errors';
-import { sendPasswordResetEmail } from './emailService';
-import { sendVerificationEmail } from './emailService';
+import {
+    sendPasswordChangedEmail,
+    sendPasswordResetEmail,
+    sendVerificationEmail,
+} from './emailService';
+import { createAuthToken, hashAuthToken } from '../utils/authTokens';
+import { createLogger } from '../utils/logger';
+
+const logger = createLogger('AuthService');
 
 export class AuthService {
     static async register(data: any) {
@@ -16,7 +22,7 @@ export class AuthService {
         if (existing) throw new ConflictError('Email already in use');
 
         const hashedPassword = await bcrypt.hash(data.password, 12);
-        const verificationToken = crypto.randomBytes(32).toString('hex');
+        const verification = createAuthToken();
         
         const newUser = userRepository.create({
             name: data.name,
@@ -25,12 +31,12 @@ export class AuthService {
             role: 'user',
             isActive: true,
             isVerified: false,
-            verificationToken,
+            verificationToken: verification.tokenHash,
             verificationTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000),
         });
 
         await userRepository.save(newUser);
-        await sendVerificationEmail(newUser.email, verificationToken);
+        await sendVerificationEmail(newUser.email, verification.token);
         return { message: 'Registration successful. Please verify your email before logging in.' };
     }
 
@@ -68,23 +74,30 @@ export class AuthService {
         const userRepository = AppDataSource.getRepository(User);
         const user = await userRepository.findOne({ where: { email } });
 
-        if (!user) return { message: 'If that email exists, a reset link has been sent.' };
-        if (!user.isVerified) return { message: 'If that email exists, a reset link has been sent.' };
+        const message = 'If an eligible account exists, this request is being processed.';
+        if (!user || !user.isVerified) return { message };
 
-        const resetToken = crypto.randomBytes(32).toString('hex');
-        user.resetPasswordToken = resetToken;
+        const reset = createAuthToken();
+        user.resetPasswordToken = reset.tokenHash;
         user.resetPasswordExpiry = new Date(Date.now() + 60 * 60 * 1000);
         
         await userRepository.save(user);
 
-        await sendPasswordResetEmail(user.email, resetToken);
+        try {
+            await sendPasswordResetEmail(user.email, reset.token);
+        } catch {
+            logger.warn('Password reset email could not be sent', { userId: user.id });
+            return { message };
+        }
 
-        return { message: 'If that email exists, a reset link has been sent.' };
+        return { message };
     }
 
     static async resetPassword(token: string, newPassword: string) {
         const userRepository = AppDataSource.getRepository(User);
-        const user = await userRepository.findOne({ where: { resetPasswordToken: token } });
+        const user = await userRepository.findOne({
+            where: { resetPasswordToken: hashAuthToken(token) },
+        });
 
         if (!user) throw new ValidationError('Invalid or expired reset token');
         if (!user.resetPasswordExpiry || user.resetPasswordExpiry < new Date()) {
@@ -96,6 +109,13 @@ export class AuthService {
         user.resetPasswordExpiry = null;
         
         await userRepository.save(user);
+        try {
+            await sendPasswordChangedEmail(user.email, user.name);
+        } catch {
+            logger.warn('Password changed but notification email could not be sent', {
+                userId: user.id,
+            });
+        }
         return { message: 'Password reset successful. You can now log in.' };
     }
 }

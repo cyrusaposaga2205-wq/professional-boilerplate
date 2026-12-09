@@ -2,6 +2,10 @@ import { AppDataSource } from '../config/data-source';
 import { User } from '../entities/User';
 import bcrypt from 'bcrypt';
 import { config } from '../config/env';
+import { sendAdminAccountCreatedEmail } from '../services/emailService';
+import { createLogger } from '../utils/logger';
+
+const logger = createLogger('AdminSeeder');
 
 export const seedAdmin = async () => {
     const { email, password } = config.admin;
@@ -26,4 +30,11 @@ export const seedAdmin = async () => {
     });
 
     await userRepository.save(admin);
+    try {
+        await sendAdminAccountCreatedEmail(admin.email, admin.name);
+    } catch {
+        logger.warn('Admin account created but notification email could not be sent', {
+            userId: admin.id,
+        });
+    }
 };

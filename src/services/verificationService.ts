@@ -1,10 +1,15 @@
-import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { AppDataSource } from '../config/data-source';
 import { User } from '../entities/User';
-import { EmailService } from './emailService';
 import { ConflictError, ValidationError } from '../utils/errors';
 import { createLogger } from '../utils/logger';
+import { createAuthToken, hashAuthToken } from '../utils/authTokens';
+import {
+  sendPasswordChangedEmail,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+  sendVerificationReminderEmail,
+} from './emailService';
 
 const logger = createLogger('VerificationService');
 const userRepository = AppDataSource.getRepository(User);
@@ -33,7 +38,7 @@ export class VerificationService {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // 3. Generate verification token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
+    const verification = createAuthToken();
     const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
 
     // 4. Create user (unverified)
@@ -43,20 +48,15 @@ export class VerificationService {
       password: hashedPassword,
       age,
       isVerified: false,
-      verificationToken,
+      verificationToken: verification.tokenHash,
       verificationTokenExpiry,
     });
 
     await userRepository.save(user);
 
     // 5. Send verification email
-    try {
-      await EmailService.sendVerificationEmail(email, verificationToken);
-      logger.info('Verification email sent', { email, userId: user.id });
-    } catch (error) {
-      logger.error('Failed to send verification email', { email, error });
-      // Don't throw - user is created, they can request resend
-    }
+    await sendVerificationEmail(email, verification.token);
+    logger.info('Verification email sent', { userId: user.id });
 
     return {
       message: 'Registration successful. Please check your email to verify your account.',
@@ -70,7 +70,7 @@ export class VerificationService {
   static async verifyEmail(token: string) {
     // 1. Find user by token
     const user = await userRepository.findOne({
-      where: { verificationToken: token },
+      where: { verificationToken: hashAuthToken(token) },
     });
 
     if (!user) {
@@ -107,30 +107,30 @@ export class VerificationService {
 
     if (!user) {
       // Don't reveal if email exists (security)
-      return { message: 'If an account with that email exists, a verification email has been sent.' };
+      return { message: 'If an eligible account exists, this request is being processed.' };
     }
 
     if (user.isVerified) {
-      return { message: 'Email already verified. You can log in.' };
+      return { message: 'If an eligible account exists, this request is being processed.' };
     }
 
     // Generate new token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
+    const verification = createAuthToken();
     const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
-    user.verificationToken = verificationToken;
+    user.verificationToken = verification.tokenHash;
     user.verificationTokenExpiry = verificationTokenExpiry;
 
     await userRepository.save(user);
 
     try {
-      await EmailService.sendVerificationEmail(email, verificationToken);
-      logger.info('Verification email resent', { email, userId: user.id });
-    } catch (error) {
-      logger.error('Failed to resend verification email', { email, error });
+      await sendVerificationReminderEmail(email, verification.token);
+      logger.info('Verification email resent', { userId: user.id });
+    } catch {
+      logger.warn('Verification email could not be resent', { userId: user.id });
     }
 
-    return { message: 'If an account with that email exists, a verification email has been sent.' };
+    return { message: 'If an eligible account exists, this request is being processed.' };
   }
 
   /**
@@ -141,32 +141,30 @@ export class VerificationService {
 
     // Always return success (prevent email enumeration)
     if (!user) {
-      logger.warn('Password reset requested for non-existent email', { email });
-      return { message: 'If an account with that email exists, a reset link has been sent.' };
+      return { message: 'If an eligible account exists, this request is being processed.' };
     }
 
     if (!user.isVerified) {
-      logger.warn('Password reset requested for unverified account', { email });
-      return { message: 'If an account with that email exists, a reset link has been sent.' };
+      return { message: 'If an eligible account exists, this request is being processed.' };
     }
 
     // Generate reset token
-    const resetToken = crypto.randomBytes(32).toString('hex');
+    const reset = createAuthToken();
     const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-    user.resetPasswordToken = resetToken;
+    user.resetPasswordToken = reset.tokenHash;
     user.resetPasswordExpiry = resetTokenExpiry;
 
     await userRepository.save(user);
 
     try {
-      await EmailService.sendPasswordResetEmail(email, resetToken);
-      logger.info('Password reset email sent', { email, userId: user.id });
-    } catch (error) {
-      logger.error('Failed to send password reset email', { email, error });
+      await sendPasswordResetEmail(email, reset.token);
+      logger.info('Password reset email sent', { userId: user.id });
+    } catch {
+      logger.warn('Password reset email could not be sent', { userId: user.id });
     }
 
-    return { message: 'If an account with that email exists, a reset link has been sent.' };
+    return { message: 'If an eligible account exists, this request is being processed.' };
   }
 
   /**
@@ -175,7 +173,7 @@ export class VerificationService {
   static async resetPassword(token: string, newPassword: string) {
     // 1. Find user by token
     const user = await userRepository.findOne({
-      where: { resetPasswordToken: token },
+      where: { resetPasswordToken: hashAuthToken(token) },
     });
 
     if (!user) {
@@ -198,6 +196,13 @@ export class VerificationService {
     await userRepository.save(user);
 
     logger.info('Password reset successfully', { userId: user.id, email: user.email });
+    try {
+      await sendPasswordChangedEmail(user.email, user.name);
+    } catch {
+      logger.warn('Password changed but notification email could not be sent', {
+        userId: user.id,
+      });
+    }
 
     return { message: 'Password reset successfully. You can now log in with your new password.' };
   }

@@ -51,7 +51,7 @@ A production-ready RESTful API built with **Node.js**, **Express**, **TypeScript
 
 ## Production Deployment
 
-1. Configure the environment variables from `.env.example` in your hosting provider's secret manager. Set `NODE_ENV=production`, enable `DB_SSL`, use an HTTPS `FRONTEND_URL`, and provide real database, SMTP, `ADMIN_EMAIL`, and strong `ADMIN_PASSWORD` values. Generate a unique `JWT_SECRET`; production startup rejects placeholder settings.
+1. Configure the environment variables from `.env.example` in your hosting provider's secret manager. Set `NODE_ENV=production`, enable `DB_SSL`, use an HTTPS `FRONTEND_URL`, and provide real database, Resend, `ADMIN_EMAIL`, and strong `ADMIN_PASSWORD` values. Generate a unique `JWT_SECRET`; production startup rejects placeholder settings.
 2. Use Node.js 20 or newer, install build dependencies, and build:
    ```bash
    npm ci --include=dev
@@ -67,10 +67,24 @@ Do not commit `.env` or paste secrets into source files. Rotate credentials if t
 
 1. Push the repository to GitHub and create a **Blueprint** in Render using the root `render.yaml`.
 2. Select a service plan deliberately. The Blueprint does not select a plan; free instances may spin down and do not provide persistent storage.
-3. Enter the prompted environment values in Render. Use a rotated MySQL password, a publicly reachable MySQL host that accepts Render connections, a valid HTTPS `FRONTEND_URL`, working SMTP credentials, and an `ADMIN_PASSWORD` of at least 16 characters. Render generates `JWT_SECRET`; do not replace it with a committed value.
+3. Enter the prompted environment values in Render. Use a rotated MySQL password, a publicly reachable MySQL host that accepts Render connections, a valid HTTPS `FRONTEND_URL`, a private `RESEND_API_KEY`, an `EMAIL_FROM` sender authorized by Resend, and an `ADMIN_PASSWORD` of at least 16 characters. Render generates `JWT_SECRET`; do not replace it with a committed value.
 4. The service uses strict MySQL TLS verification (`DB_SSL=true`). Confirm the database provider supports external TLS connections and that its certificate validates. Do not disable TLS to work around a connection failure.
 5. The health check is configured as `GET /api/health`. Back up the database before the first deployment; the app applies migrations during startup.
 6. Uploaded files are stored locally under `uploads/`. Render's ephemeral filesystem can lose them during restarts or redeploys, so use persistent storage or external object storage before relying on uploads in production.
+
+### Resend email delivery
+
+1. Create a Resend API key and store it as `RESEND_API_KEY` in Render's backend service **Environment** settings. Keep the key server-side; never add it to frontend environment variables or commit it to Git.
+2. Set `EMAIL_FROM` in Render, for example `Flowtrack <onboarding@resend.dev>` while testing. Resend's `onboarding@resend.dev` sender can only deliver to the email address associated with the Resend account. To send to other recipients, verify a domain you control in Resend and use a sender address on that verified domain.
+3. In Resend, add the DNS records it displays for the sending domain at your DNS provider. Wait until Resend confirms the domain is verified before using that domain in `EMAIL_FROM`; use the exact SPF/DKIM and any other records shown in your Resend dashboard.
+4. Set `FRONTEND_URL` in Render to the frontend's exact HTTPS origin, such as `https://auth-frontend-beige.vercel.app` (no trailing slash). Save the environment changes and deploy the backend. `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` remain accepted as optional legacy settings but are no longer used for mail.
+5. Test delivery in production with Postman:
+   - `POST /api/auth/register` with JSON `{ "name": "Test User", "email": "recipient@example.com", "password": "TestPass123" }`; expect registration success and a verification email.
+   - Follow the email link. The frontend verification page should call `GET /api/auth/verify-email?token=<token>` on the backend; expect a successful verification response. Login before verification should be rejected.
+   - `POST /api/auth/resend-verification` with `{ "email": "recipient@example.com" }`; for an unverified account, confirm a new verification email arrives and that the previous link no longer works.
+   - `POST /api/auth/forgot-password` with `{ "email": "recipient@example.com" }`; the response intentionally does not disclose account existence. Confirm the reset email arrives.
+   - Submit the email token to `POST /api/auth/reset-password` with `{ "token": "<token>", "newPassword": "NewPass123" }`; confirm the new password works and a password-changed notice arrives.
+   - Reuse the consumed token and confirm it is rejected. For expiry checks, use a test account and wait past the verification (24-hour) or reset (1-hour) expiry, then confirm the token is rejected.
 
 ---
 

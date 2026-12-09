@@ -32,12 +32,23 @@ const envSchema = Joi.object({
   // Frontend URL for CORS
   FRONTEND_URL: Joi.string().uri().required(),
 
-  // Email / SMTP
-  SMTP_HOST: Joi.string().required(),
-  SMTP_PORT: Joi.number().default(587),
-  SMTP_USER: Joi.string().required(),
-  SMTP_PASS: Joi.string().required(),
-  EMAIL_FROM: Joi.string().email().required(),
+  // Email delivery
+  RESEND_API_KEY: Joi.string().min(1).required(),
+  SMTP_HOST: Joi.string().optional(),
+  SMTP_PORT: Joi.number().optional(),
+  SMTP_USER: Joi.string().optional(),
+  SMTP_PASS: Joi.string().optional(),
+  EMAIL_FROM: Joi.string()
+    .trim()
+    .custom((value, helpers) => {
+      const angleAddress = value.match(/<([^<>]+)>\s*$/);
+      const address = angleAddress ? angleAddress[1] : value;
+      if (Joi.string().email().validate(address).error) {
+        return helpers.error('string.email');
+      }
+      return value;
+    })
+    .required(),
   ADMIN_EMAIL: Joi.string().email().when('NODE_ENV', {
     is: 'production',
     then: Joi.required(),
@@ -70,10 +81,11 @@ const env = value as {
   JWT_SECRET: string;
   JWT_EXPIRES_IN: string;
   FRONTEND_URL: string;
-  SMTP_HOST: string;
-  SMTP_PORT: number;
-  SMTP_USER: string;
-  SMTP_PASS: string;
+  RESEND_API_KEY: string;
+  SMTP_HOST?: string;
+  SMTP_PORT?: number;
+  SMTP_USER?: string;
+  SMTP_PASS?: string;
   EMAIL_FROM: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
@@ -87,9 +99,7 @@ if (env.NODE_ENV === 'production') {
     DB_DATABASE: env.DB_DATABASE,
     JWT_SECRET: env.JWT_SECRET,
     FRONTEND_URL: env.FRONTEND_URL,
-    SMTP_HOST: env.SMTP_HOST,
-    SMTP_USER: env.SMTP_USER,
-    SMTP_PASS: env.SMTP_PASS,
+    RESEND_API_KEY: env.RESEND_API_KEY,
     EMAIL_FROM: env.EMAIL_FROM,
     ADMIN_EMAIL: env.ADMIN_EMAIL,
     ADMIN_PASSWORD: env.ADMIN_PASSWORD,
@@ -113,6 +123,7 @@ export const config = {
   isTest: env.NODE_ENV === 'test',
   port: env.PORT,
   frontendUrl: env.FRONTEND_URL,
+  resendApiKey: env.RESEND_API_KEY,
   db: {
     host: env.DB_HOST,
     port: env.DB_PORT,
