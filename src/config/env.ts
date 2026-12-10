@@ -39,11 +39,11 @@ const envSchema = z.object({
     }
   }),
 
-  // Gmail/SMTP Email Delivery
+  // SMTP credentials are also Mailjet API Key / Secret credentials when the Mailjet host is selected.
   SMTP_HOST: z.string().trim().optional(),
   SMTP_PORT: z.coerce.number().int().positive().optional(),
   SMTP_SECURE: z.enum(['true', 'false']).optional(),
-  SMTP_USER: z.string().trim().email().optional(),
+  SMTP_USER: z.string().trim().min(1).optional(),
   SMTP_PASS: z.string().optional(),
 
   // Admin

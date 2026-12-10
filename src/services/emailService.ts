@@ -11,6 +11,8 @@ import {
 
 const resend = config.email.apiKey ? new Resend(config.email.apiKey) : null;
 const smtpConfigured = Boolean(config.email.smtp.user && config.email.smtp.pass);
+const mailjetApiConfigured = smtpConfigured
+    && config.email.smtp.host.toLowerCase() === 'in-v3.mailjet.com';
 const smtpTransport = smtpConfigured
     ? nodemailer.createTransport({
         host: config.email.smtp.host,
@@ -24,8 +26,80 @@ const smtpTransport = smtpConfigured
     : null;
 const logger = createLogger('EmailService');
 
+function getMailjetSender() {
+    const match = config.email.from.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+    if (!match) {
+        return { Email: config.email.from.trim() };
+    }
+
+    const Name = match[1].trim().replace(/^['"]|['"]$/g, '');
+    return {
+        Email: match[2].trim(),
+        ...(Name ? { Name } : {}),
+    };
+}
+
+async function sendWithMailjetApi(to: string, subject: string, html: string) {
+    const user = config.email.smtp.user;
+    const pass = config.email.smtp.pass;
+    if (!user || !pass) {
+        throw new Error('Mailjet API credentials are not configured');
+    }
+
+    const response = await fetch('https://api.mailjet.com/v3.1/send', {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            Messages: [{
+                From: getMailjetSender(),
+                To: [{ Email: to }],
+                Subject: subject,
+                HTMLPart: html,
+            }],
+        }),
+    });
+
+    const responseText = await response.text();
+    let result: {
+        Messages?: Array<{
+            Status?: string;
+            To?: Array<{ MessageID?: number | string }>;
+        }>;
+    };
+    try {
+        result = JSON.parse(responseText) as typeof result;
+    } catch {
+        throw new Error(`Mailjet API returned HTTP ${response.status} with an invalid response`);
+    }
+
+    if (!response.ok) {
+        throw new Error(`Mailjet API returned HTTP ${response.status}: ${responseText.slice(0, 500)}`);
+    }
+
+    const message = result.Messages?.[0];
+    if (message?.Status !== 'success') {
+        throw new Error('Mailjet API did not accept the email');
+    }
+
+    const messageId = message.To?.[0]?.MessageID;
+    logger.info('Email accepted by Mailjet API', {
+        recipient: to,
+        subject,
+        ...(messageId !== undefined ? { messageId } : {}),
+    });
+    return result;
+}
+
 export async function sendEmail(to: string, subject: string, html: string) {
     try {
+        // Mailjet's SMTP credentials also authenticate its HTTPS API, which works on Render Free.
+        if (mailjetApiConfigured) {
+            return await sendWithMailjetApi(to, subject, html);
+        }
+
         // Prefer the HTTP API on hosts where outbound SMTP is restricted.
         if (resend) {
             const { data, error } = await resend.emails.send({
@@ -60,10 +134,10 @@ export async function sendEmail(to: string, subject: string, html: string) {
             });
 
             if (!info.messageId) {
-                throw new Error('Gmail SMTP did not return a message ID');
+                throw new Error('SMTP provider did not return a message ID');
             }
 
-            logger.info('Email accepted by Gmail SMTP', {
+            logger.info('Email accepted by SMTP provider', {
                 recipient: to,
                 subject,
                 messageId: info.messageId,
