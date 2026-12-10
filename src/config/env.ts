@@ -18,13 +18,14 @@ const envSchema = z.object({
 
   // Frontend
   FRONTEND_URL: z.string().url(),
+  FRONTEND_URLS: z.string().optional(),
 
   // JWT Authentication
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.string().default('24h'),
 
   // Resend Email API
-  RESEND_API_KEY: z.string().min(1),
+  RESEND_API_KEY: z.string().min(1).optional(),
 
   EMAIL_FROM: z.string().trim().superRefine((value, context) => {
     const angleAddress = value.match(/<([^<>]+)>\s*$/);
@@ -38,12 +39,26 @@ const envSchema = z.object({
     }
   }),
 
+  // Gmail/SMTP Email Delivery
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().optional(),
+  SMTP_SECURE: z.enum(['true', 'false']).optional(),
+  SMTP_USER: z.string().trim().email().optional(),
+  SMTP_PASS: z.string().optional(),
+
   // Admin
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD: z.string().min(16).optional(),
   ADMIN_NAME: z.string().default('System Admin'),
 
 }).superRefine((env, context) => {
+  if (!env.RESEND_API_KEY && (!env.SMTP_USER || !env.SMTP_PASS)) {
+    context.addIssue({
+      code: 'custom',
+      path: ['RESEND_API_KEY'],
+      message: 'Configure RESEND_API_KEY or both SMTP_USER and SMTP_PASS',
+    });
+  }
 
   if (env.NODE_ENV !== 'production') {
     return;
@@ -90,7 +105,6 @@ const envSchema = z.object({
     DB_DATABASE: env.DB_DATABASE,
     JWT_SECRET: env.JWT_SECRET,
     FRONTEND_URL: env.FRONTEND_URL,
-    RESEND_API_KEY: env.RESEND_API_KEY,
     EMAIL_FROM: env.EMAIL_FROM,
     ADMIN_EMAIL: env.ADMIN_EMAIL,
   };
@@ -125,6 +139,7 @@ export const config = {
   port: _env.data.PORT,
 
   frontendUrl: _env.data.FRONTEND_URL,
+  frontendUrls: _env.data.FRONTEND_URLS,
 
   db: {
     host: _env.data.DB_HOST,
@@ -144,6 +159,13 @@ export const config = {
   email: {
     apiKey: _env.data.RESEND_API_KEY,
     from: _env.data.EMAIL_FROM,
+    smtp: {
+      host: _env.data.SMTP_HOST || 'smtp.gmail.com',
+      port: _env.data.SMTP_PORT || 465,
+      secure: (_env.data.SMTP_SECURE || 'true') === 'true',
+      user: _env.data.SMTP_USER,
+      pass: _env.data.SMTP_PASS,
+    },
   },
 
   admin: {

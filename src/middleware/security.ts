@@ -4,17 +4,24 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from '../config/env';
 
+const normalizeOrigin = (origin: string) => origin.trim().replace(/\/$/, '');
+
 const allowedDevOrigins = [
   'http://localhost:4200',
   'http://localhost:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
 ];
 
 const allowedProdOrigins = [
-  config.frontendUrl.replace(/\/$/, ''),
+  config.frontendUrl,
+  config.frontendUrls,
   'https://auth-frontend-beige.vercel.app',
-].filter(Boolean);
-
-const normalizeOrigin = (origin: string) => origin.replace(/\/$/, '');
+]
+  .filter((value): value is string => Boolean(value))
+  .flatMap((value) => value.split(','))
+  .map(normalizeOrigin)
+  .filter((value) => value.length > 0);
 
 export const helmetMiddleware = helmet();
 

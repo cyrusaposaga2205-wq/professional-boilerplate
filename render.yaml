@@ -24,13 +24,19 @@ services:
         generateValue: true
       - key: FRONTEND_URL
         value: https://auth-frontend-beige.vercel.app
+      - key: FRONTEND_URLS
+        sync: false
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
         value: "465"
+      - key: SMTP_SECURE
+        value: "true"
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
+        sync: false
+      - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
         sync: false

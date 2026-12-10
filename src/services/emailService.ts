@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import { config } from '../config/env';
 import { createLogger } from '../utils/logger';
 import {
@@ -8,11 +9,47 @@ import {
     verificationEmail,
 } from './emailTemplates';
 
-const resend = new Resend(config.email.apiKey);
+const resend = config.email.apiKey ? new Resend(config.email.apiKey) : null;
+const smtpConfigured = Boolean(config.email.smtp.user && config.email.smtp.pass);
+const smtpTransport = smtpConfigured
+    ? nodemailer.createTransport({
+        host: config.email.smtp.host,
+        port: config.email.smtp.port,
+        secure: config.email.smtp.secure,
+        auth: {
+            user: config.email.smtp.user,
+            pass: config.email.smtp.pass,
+        },
+    })
+    : null;
 const logger = createLogger('EmailService');
 
 export async function sendEmail(to: string, subject: string, html: string) {
     try {
+        if (smtpTransport) {
+            const info = await smtpTransport.sendMail({
+                from: config.email.from,
+                to,
+                subject,
+                html,
+            });
+
+            if (!info.messageId) {
+                throw new Error('Gmail SMTP did not return a message ID');
+            }
+
+            logger.info('Email accepted by Gmail SMTP', {
+                recipient: to,
+                subject,
+                messageId: info.messageId,
+            });
+            return info;
+        }
+
+        if (!resend) {
+            throw new Error('No email provider is configured');
+        }
+
         const { data, error } = await resend.emails.send({
             from: config.email.from,
             to,
