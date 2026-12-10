@@ -89,6 +89,14 @@ const envSchema = z.object({
     });
   }
 
+  if (!env.ADMIN_PASSWORD) {
+    context.addIssue({
+      code: 'custom',
+      path: ['ADMIN_PASSWORD'],
+      message: 'Required in production',
+    });
+  }
+
   if (!env.FRONTEND_URL.startsWith('https://')) {
     context.addIssue({
       code: 'custom',
@@ -107,6 +115,7 @@ const envSchema = z.object({
     FRONTEND_URL: env.FRONTEND_URL,
     EMAIL_FROM: env.EMAIL_FROM,
     ADMIN_EMAIL: env.ADMIN_EMAIL,
+    ADMIN_PASSWORD: env.ADMIN_PASSWORD,
   };
 
   const placeholders = Object.entries(requiredValues)

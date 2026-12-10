@@ -9,6 +9,7 @@ import userRoutes from './routes/userRoutes';
 import taskRoutes from './routes/taskRoutes';
 import { helmetMiddleware, corsMiddleware, apiLimiter } from './middleware/security';
 import { healthRoutes } from './routes/healthRoutes';
+import { seedAdmin } from './seeds/adminSeeder';
 
 const app = express();
 
@@ -34,8 +35,9 @@ app.use(errorHandler);
 AppDataSource.initialize().then(async () => {
     console.log('✅ Database connected');
     await AppDataSource.runMigrations();
+    await seedAdmin();
     
-    app.listen(config.port, () => console.log(`🚀 Server running on port ${config.port}`));
+    app.listen(config.port, '0.0.0.0', () => console.log(`🚀 Server running on port ${config.port}`));
 }).catch(err => {
     console.error('❌ Database startup failed', err);
     process.exit(1);

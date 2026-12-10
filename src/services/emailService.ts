@@ -26,6 +26,31 @@ const logger = createLogger('EmailService');
 
 export async function sendEmail(to: string, subject: string, html: string) {
     try {
+        // Prefer the HTTP API on hosts where outbound SMTP is restricted.
+        if (resend) {
+            const { data, error } = await resend.emails.send({
+                from: config.email.from,
+                to,
+                subject,
+                html,
+            });
+
+            if (error) {
+                throw new Error(error.message);
+            }
+
+            if (!data?.id) {
+                throw new Error('Resend API did not return a message ID');
+            }
+
+            logger.info('Email accepted by Resend API', {
+                recipient: to,
+                subject,
+                messageId: data.id,
+            });
+            return data;
+        }
+
         if (smtpTransport) {
             const info = await smtpTransport.sendMail({
                 from: config.email.from,
@@ -46,31 +71,7 @@ export async function sendEmail(to: string, subject: string, html: string) {
             return info;
         }
 
-        if (!resend) {
-            throw new Error('No email provider is configured');
-        }
-
-        const { data, error } = await resend.emails.send({
-            from: config.email.from,
-            to,
-            subject,
-            html,
-        });
-
-        if (error) {
-            throw new Error(error.message);
-        }
-
-        if (!data?.id) {
-            throw new Error('Resend API did not return a message ID');
-        }
-
-        logger.info('Email accepted by Resend API', {
-            recipient: to,
-            subject,
-            messageId: data.id,
-        });
-        return data;
+        throw new Error('No email provider is configured');
     } catch (error) {
         logger.error('Email delivery request failed', {
             recipient: to,
