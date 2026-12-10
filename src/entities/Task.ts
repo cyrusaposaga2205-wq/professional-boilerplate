@@ -12,7 +12,7 @@ export class Task {
     title!: string;
 
     @Column({ type: 'text', nullable: true })
-    description!: string;
+    description!: string | null;
 
     @Column({ length: 20, default: 'todo' })
     status!: TaskStatus;
@@ -26,6 +26,9 @@ export class Task {
     // 👇 The foreign key column
     @Column({ type: 'int', nullable: true })
     assignedToId!: number | null;
+
+    @Column({ type: 'int', nullable: true })
+    createdById!: number | null;
 
     // 👇 The relation that uses that foreign key
     @ManyToOne(() => User, user => user.tasks, { onDelete: 'SET NULL' })

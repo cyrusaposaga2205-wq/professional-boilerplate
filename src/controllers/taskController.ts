@@ -4,7 +4,7 @@ import { Task } from '../entities/Task';
 import { User } from '../entities/User';
 import { asyncHandler } from '../utils/asyncHandler';
 import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from '../utils/errors';
-import { Like } from 'typeorm';
+import { In, Like } from 'typeorm';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -36,13 +36,27 @@ export const authorizeTaskAttachment = asyncHandler(async (req, res, next) => {
         where: { id: Number(req.params.id) },
     });
     if (!task) throw new NotFoundError('Task', String(req.params.id));
-    if (req.user?.role !== 'admin' && task.assignedToId !== req.user?.id) {
+    if (req.user?.role !== 'admin'
+        && task.assignedToId !== req.user?.id
+        && task.createdById !== req.user?.id) {
         throw new ForbiddenError('You can only upload attachments to your own tasks');
     }
     next();
 });
 
 export class TaskController {
+    static getAssignableUsers = asyncHandler(async (_req: Request, res: Response) => {
+        const users = await AppDataSource.getRepository(User).find({
+            where: { isActive: true },
+            order: { name: 'ASC' },
+        });
+
+        res.status(200).json({
+            success: true,
+            data: users.map(user => ({ id: user.id, name: user.name, role: user.role })),
+        });
+    });
+
     static getAllTasks = asyncHandler(async (req: Request, res: Response) => {
         if (!req.user) throw new UnauthorizedError('User not authenticated');
 
@@ -57,7 +71,10 @@ export class TaskController {
             });
         } else {
             tasks = await taskRepository.find({
-                where: { assignedToId: req.user.id },
+                where: [
+                    { assignedToId: req.user.id },
+                    { createdById: req.user.id },
+                ],
                 relations: { assignedTo: true },
                 order: { createdAt: 'DESC' }
             });
@@ -72,6 +89,7 @@ export class TaskController {
             dueDate: t.dueDate,
             createdAt: t.createdAt,
             assignedToId: t.assignedToId,
+            createdById: t.createdById,
             assignedToName: t.assignedTo?.name || 'Unassigned',
             attachmentUrl: t.attachmentUrl
         }));
@@ -79,63 +97,112 @@ export class TaskController {
         res.status(200).json({ success: true, data: formattedTasks });
     });
 
-    // 👇 Updated to handle multiple users
     static createTask = asyncHandler(async (req: Request, res: Response) => {
+        if (!req.user) throw new UnauthorizedError('User not authenticated');
+
         const { title, description, assignedTo, priority, dueDate } = req.body;
-        
         const taskRepository = AppDataSource.getRepository(Task);
         const userRepository = AppDataSource.getRepository(User);
-        
-        // Ensure assignedTo is treated as an array
-        const userIds = Array.isArray(assignedTo) ? assignedTo : [assignedTo];
-        
+
+        const isAdmin = req.user.role === 'admin';
+        const requestedIds = assignedTo === undefined || assignedTo === null
+            ? []
+            : Array.isArray(assignedTo) ? assignedTo.map(Number) : [Number(assignedTo)];
+
+        let userIds: number[];
+        if (isAdmin) {
+            userIds = [...new Set(requestedIds)];
+            if (userIds.length === 0) {
+                throw new ValidationError('Select at least one user to assign this task to');
+            }
+        } else {
+            if (requestedIds.length > 1) {
+                throw new ValidationError('Regular users can assign a task to one user at a time');
+            }
+            userIds = requestedIds.length ? requestedIds : [req.user.id];
+        }
+
+        const users = await userRepository.find({
+            where: { id: In(userIds), isActive: true },
+        });
+        if (users.length !== userIds.length) {
+            throw new ValidationError('One or more selected assignees are missing or inactive');
+        }
+
         const formattedDate = dueDate ? new Date(dueDate).toISOString().split('T')[0] : null;
         const createdTasks = [];
-
-        // Loop through each selected user
-        for (const userId of userIds) {
-            const user = await userRepository.findOne({ where: { id: Number(userId) } });
-            if (!user) continue; // Skip if user not found
-
+        for (const user of users) {
             const task = taskRepository.create({
-                title, 
-                description, 
-                priority, 
+                title: title.trim(),
+                description: description || null,
+                priority: priority || 'medium',
                 dueDate: formattedDate,
                 status: 'todo',
-                assignedToId: user.id
-            } as any);
-
+                assignedToId: user.id,
+                createdById: req.user.id,
+            });
             await taskRepository.save(task);
-            createdTasks.push({ ...task, assignedToName: user.name, attachmentUrl: null });
+            createdTasks.push({
+                ...task,
+                assignedToName: user.name,
+                attachmentUrl: null,
+            });
         }
-        
+
         res.status(201).json({ success: true, data: createdTasks });
     });
 
-    static updateTaskStatus = asyncHandler(async (req: Request, res: Response) => {
+    static updateTask = asyncHandler(async (req: Request, res: Response) => {
         const taskRepository = AppDataSource.getRepository(Task);
-        
-        const task = await taskRepository.findOne({ 
-            where: { id: parseInt(req.params.id as any, 10) },
+        const task = await taskRepository.findOne({
+            where: { id: Number(req.params.id) },
             relations: { assignedTo: true }
-        } as any);
-        
-        if (!task) throw new NotFoundError('Task', req.params.id as any);
+        });
+        if (!task) throw new NotFoundError('Task', String(req.params.id));
+        if (!req.user) throw new UnauthorizedError('User not authenticated');
 
-        if (req.user?.role !== 'admin' && task.assignedToId !== req.user?.id) {
-            throw new UnauthorizedError('You can only update your own tasks');
+        const isAdmin = req.user.role === 'admin';
+        const isCreator = task.createdById === req.user.id;
+        const isAssignee = task.assignedToId === req.user.id;
+        const hasTaskEdits = ['title', 'description', 'dueDate', 'assignedTo', 'priority']
+            .some(field => Object.prototype.hasOwnProperty.call(req.body, field));
+
+        if (!isAdmin && !isCreator && !(isAssignee && !hasTaskEdits)) {
+            throw new ForbiddenError('Only the task creator or an administrator can edit task details');
+        }
+        if (!isAdmin && Object.prototype.hasOwnProperty.call(req.body, 'assignedTo') && !isCreator) {
+            throw new ForbiddenError('Only the task creator or an administrator can reassign tasks');
         }
 
-        task.status = req.body.status;
+        if (req.body.title !== undefined) task.title = req.body.title;
+        if (req.body.description !== undefined) task.description = req.body.description || null;
+        if (req.body.priority !== undefined) task.priority = req.body.priority;
+        if (req.body.dueDate !== undefined) {
+            task.dueDate = req.body.dueDate
+                ? new Date(req.body.dueDate).toISOString().split('T')[0]
+                : null;
+        }
+        if (req.body.status !== undefined) task.status = req.body.status;
+        if (req.body.assignedTo !== undefined) {
+            const user = await AppDataSource.getRepository(User).findOne({
+                where: { id: Number(req.body.assignedTo), isActive: true },
+            });
+            if (!user) throw new ValidationError('Selected assignee is missing or inactive');
+            task.assignedToId = user.id;
+        }
+
         await taskRepository.save(task);
-        
-        res.status(200).json({ 
-            success: true, 
+
+        const updatedTask = await taskRepository.findOne({
+            where: { id: task.id },
+            relations: { assignedTo: true },
+        });
+        res.status(200).json({
+            success: true,
             data: {
-                ...task,
-                assignedToName: task.assignedTo?.name || 'Unassigned'
-            } 
+                ...updatedTask,
+                assignedToName: updatedTask?.assignedTo?.name || 'Unassigned',
+            },
         });
     });
 
@@ -145,7 +212,9 @@ export class TaskController {
 
         if (!task) throw new NotFoundError('Task');
         if (!req.file) throw new ValidationError('No file uploaded');
-        if (req.user?.role !== 'admin' && task.assignedToId !== req.user?.id) {
+        if (req.user?.role !== 'admin'
+            && task.assignedToId !== req.user?.id
+            && task.createdById !== req.user?.id) {
             throw new ForbiddenError('You can only upload attachments to your own tasks');
         }
 
@@ -164,8 +233,11 @@ export class TaskController {
     static deleteTask = asyncHandler(async (req: Request, res: Response) => {
         const taskRepository = AppDataSource.getRepository(Task);
         
-        const task = await taskRepository.findOne({ where: { id: parseInt(req.params.id as any, 10) } });
-        if (!task) throw new NotFoundError('Task', req.params.id as any);
+        const task = await taskRepository.findOne({ where: { id: Number(req.params.id) } });
+        if (!task) throw new NotFoundError('Task', String(req.params.id));
+        if (req.user?.role !== 'admin' && task.createdById !== req.user?.id) {
+            throw new ForbiddenError('You can only delete tasks you created');
+        }
 
         await taskRepository.remove(task);
         res.status(200).json({ success: true, message: 'Task deleted' });
@@ -177,7 +249,9 @@ export class TaskController {
 
         if (!task) throw new NotFoundError('Task');
         if (!task.attachmentUrl) throw new NotFoundError('Attachment');
-        if (req.user?.role !== 'admin' && task.assignedToId !== req.user?.id) {
+        if (req.user?.role !== 'admin'
+            && task.assignedToId !== req.user?.id
+            && task.createdById !== req.user?.id) {
             throw new ForbiddenError('You can only download attachments for your own tasks');
         }
 
@@ -195,7 +269,10 @@ export class TaskController {
         const tasks = await taskRepository.find({
             where: req.user?.role === 'admin'
                 ? { title: Like(`%${query}%`) }
-                : { title: Like(`%${query}%`), assignedToId: req.user?.id },
+                : [
+                    { title: Like(`%${query}%`), assignedToId: req.user?.id },
+                    { title: Like(`%${query}%`), createdById: req.user?.id },
+                ],
             relations: { assignedTo: true },
             take: 5
         });
