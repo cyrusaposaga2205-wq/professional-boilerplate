@@ -9,7 +9,6 @@ router.use(authenticate);
 
 router.get('/', TaskController.getAllTasks);
 router.get('/search', TaskController.search); // 👈 ADDED THIS LINE
-router.get('/assignees', TaskController.getAssignableUsers);
 router.post('/', validate(createTaskSchema), TaskController.createTask);
 router.patch('/:id', validate(taskIdParamSchema, 'params'), validate(updateTaskSchema), TaskController.updateTask);
 router.post('/:id/upload', validate(taskIdParamSchema, 'params'), authorizeTaskAttachment, upload.single('file'), TaskController.uploadAttachment);

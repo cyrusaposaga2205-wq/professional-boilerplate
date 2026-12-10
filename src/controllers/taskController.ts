@@ -45,18 +45,6 @@ export const authorizeTaskAttachment = asyncHandler(async (req, res, next) => {
 });
 
 export class TaskController {
-    static getAssignableUsers = asyncHandler(async (_req: Request, res: Response) => {
-        const users = await AppDataSource.getRepository(User).find({
-            where: { isActive: true },
-            order: { name: 'ASC' },
-        });
-
-        res.status(200).json({
-            success: true,
-            data: users.map(user => ({ id: user.id, name: user.name, role: user.role })),
-        });
-    });
-
     static getAllTasks = asyncHandler(async (req: Request, res: Response) => {
         if (!req.user) throw new UnauthorizedError('User not authenticated');
 
@@ -116,10 +104,10 @@ export class TaskController {
                 throw new ValidationError('Select at least one user to assign this task to');
             }
         } else {
-            if (requestedIds.length > 1) {
-                throw new ValidationError('Regular users can assign a task to one user at a time');
+            if (requestedIds.some(id => id !== req.user!.id)) {
+                throw new ForbiddenError('You can only create tasks assigned to yourself');
             }
-            userIds = requestedIds.length ? requestedIds : [req.user.id];
+            userIds = [req.user.id];
         }
 
         const users = await userRepository.find({
