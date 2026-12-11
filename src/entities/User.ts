@@ -27,6 +27,18 @@ export class User {
     @Column({ type: 'int', nullable: true })
     age!: number;
 
+    @Column({ type: 'varchar', length: 40, nullable: true })
+    gender!: string | null;
+
+    @Column({ type: 'varchar', length: 30, nullable: true })
+    phoneNumber!: string | null;
+
+    @Column({ type: 'varchar', length: 500, nullable: true })
+    bio!: string | null;
+
+    @Column({ type: 'varchar', length: 120, nullable: true })
+    statusMessage!: string | null;
+
     @Column({ type: 'varchar', length: 255, nullable: true })
     verificationToken!: string | null;
 

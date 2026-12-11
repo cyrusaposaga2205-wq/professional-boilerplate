@@ -45,6 +45,16 @@ export const updateUserSchema = Joi.object({
     isActive: Joi.boolean(),
 }).min(1);
 
+const profileFields = {
+    name: Joi.string().trim().min(2).max(100),
+    gender: Joi.string().valid('woman', 'man', 'non-binary', 'prefer-not-to-say').allow('', null),
+    phoneNumber: Joi.string().trim().pattern(/^(?=.*[0-9])[+()0-9 .-]{7,30}$/).allow('', null),
+    bio: Joi.string().trim().max(500).allow(''),
+    statusMessage: Joi.string().trim().max(120).allow(''),
+};
+
+export const updateProfileSchema = Joi.object(profileFields).min(1);
+
 export const idParamSchema = Joi.object({
     id: Joi.number().integer().positive().required(),
 });

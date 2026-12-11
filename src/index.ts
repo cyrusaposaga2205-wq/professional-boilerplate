@@ -10,6 +10,7 @@ import taskRoutes from './routes/taskRoutes';
 import { helmetMiddleware, corsMiddleware, apiLimiter } from './middleware/security';
 import { healthRoutes } from './routes/healthRoutes';
 import { seedAdmin } from './seeds/adminSeeder';
+import { profileRoutes } from './routes/profileRoutes';
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.use('/api/auth', apiLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/auth', verificationRoutes);
 app.use('/api/admin/users', userRoutes);
+app.use('/api/profiles', profileRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/health', healthRoutes);
 

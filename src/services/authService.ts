@@ -31,6 +31,8 @@ export class AuthService {
             name: data.name,
             email: data.email,
             password: hashedPassword,
+            gender: data.gender,
+            phoneNumber: data.phoneNumber,
             role: isBootstrapAdmin ? 'admin' : 'user',
             isActive: true,
             isVerified: false,

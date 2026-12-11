@@ -12,7 +12,9 @@ export class UserController {
         
         const safeUsers = users.map(user => ({
             id: user.id, name: user.name, email: user.email,
-            role: user.role, isActive: user.isActive, createdAt: user.createdAt
+            role: user.role, isActive: user.isActive, createdAt: user.createdAt,
+            gender: user.gender, phoneNumber: user.phoneNumber,
+            bio: user.bio, statusMessage: user.statusMessage,
         }));
         res.status(200).json({ success: true, data: safeUsers });
     });

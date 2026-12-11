@@ -33,6 +33,23 @@ export const registerSchema = Joi.object({
            'any.required': 'Password is required',
        }),
 
+   gender: Joi.string()
+       .valid('woman', 'man', 'non-binary', 'prefer-not-to-say')
+       .required()
+       .messages({
+           'any.only': 'Choose a gender option',
+           'any.required': 'Gender is required',
+       }),
+
+   phoneNumber: Joi.string()
+       .trim()
+       .pattern(/^(?=.*[0-9])[+()0-9 .-]{7,30}$/)
+       .required()
+       .messages({
+           'string.pattern.base': 'Enter a valid phone number',
+           'any.required': 'Phone number is required',
+       }),
+
 
    age: Joi.number()
        .integer()
