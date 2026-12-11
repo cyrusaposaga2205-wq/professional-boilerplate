@@ -2,7 +2,8 @@ import { Request, Response } from 'express';
 import { AppDataSource } from '../config/data-source';
 import { User } from '../entities/User';
 import { asyncHandler } from '../utils/asyncHandler';
-import { NotFoundError, ValidationError } from '../utils/errors';
+import { ConflictError, NotFoundError, ValidationError } from '../utils/errors';
+import bcrypt from 'bcrypt';
 
 export class UserController {
     static getAllUsers = asyncHandler(async (req: Request, res: Response) => {
@@ -14,6 +15,42 @@ export class UserController {
             role: user.role, isActive: user.isActive, createdAt: user.createdAt
         }));
         res.status(200).json({ success: true, data: safeUsers });
+    });
+
+    static createUser = asyncHandler(async (req: Request, res: Response) => {
+        const userRepository = AppDataSource.getRepository(User);
+        const name = String(req.body.name).trim();
+        const email = String(req.body.email).trim().toLowerCase();
+        const password = req.body.password as string;
+
+        const existingUser = await userRepository.findOne({ where: { email } });
+        if (existingUser) {
+            throw new ConflictError('A user with this email already exists');
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const user = userRepository.create({
+            name,
+            email,
+            password: hashedPassword,
+            role: 'user',
+            isActive: true,
+            isVerified: true,
+        });
+        const savedUser = await userRepository.save(user);
+
+        res.status(201).json({
+            success: true,
+            data: {
+                id: savedUser.id,
+                name: savedUser.name,
+                email: savedUser.email,
+                role: savedUser.role,
+                isActive: savedUser.isActive,
+                createdAt: savedUser.createdAt,
+            },
+            message: 'User created successfully',
+        });
     });
 
     static promoteUser = asyncHandler(async (req: Request, res: Response) => {
