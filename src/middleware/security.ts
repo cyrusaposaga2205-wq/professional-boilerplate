@@ -6,22 +6,26 @@ import { config } from '../config/env';
 
 const normalizeOrigin = (origin: string) => origin.trim().replace(/\/$/, '');
 
-const allowedDevOrigins = [
-  'http://localhost:4200',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-];
-
-const allowedProdOrigins = [
-  config.frontendUrl,
-  config.frontendUrls,
-  'https://auth-frontend-beige.vercel.app',
-]
+const configuredOrigins = [config.frontendUrl, config.frontendUrls]
   .filter((value): value is string => Boolean(value))
   .flatMap((value) => value.split(','))
   .map(normalizeOrigin)
   .filter((value) => value.length > 0);
+
+const allowedProdOrigins = [
+  ...configuredOrigins,
+  'https://auth-frontend-beige.vercel.app',
+];
+
+const isLocalDevelopmentOrigin = (origin: string) => {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+};
 
 export const helmetMiddleware = helmet();
 
@@ -42,7 +46,10 @@ export const corsMiddleware = cors({
       );
     }
 
-    if (allowedDevOrigins.includes(origin)) {
+    if (
+      configuredOrigins.includes(normalizeOrigin(origin)) ||
+      isLocalDevelopmentOrigin(origin)
+    ) {
       return callback(null, true);
     }
 

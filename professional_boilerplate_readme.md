@@ -40,7 +40,7 @@ A production-ready RESTful API built with **Node.js**, **Express**, **TypeScript
    ```
 
 3. **Configure `.env`:**
-   Copy `.env.example` to `.env`, then set the database, frontend, JWT, and SMTP values for your environment. Use `NODE_ENV=development` and `DB_SSL=false` for local development.
+   Copy `.env.example` to `.env`, then set the database, frontend, JWT, and SMTP values for your environment. For local development, use `NODE_ENV=development`, `DB_SSL=false`, and set `FRONTEND_URL` to your frontend's local origin (for example, `http://localhost:5173`). The API is available at `http://localhost:3000`; development CORS accepts HTTP origins on `localhost`, `127.0.0.1`, or `[::1]` on any port. Set `FRONTEND_URLS` to a comma-separated list when configuring additional frontend origins.
 
 4. **Start the development server:**
    ```bash
